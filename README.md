@@ -1,54 +1,126 @@
 # Orbit
 
-Mission control for Claude Code. Every session — started from the terminal, VS Code/JetBrains, or the Claude Desktop app, in any folder — in one local web app, with a built-in terminal to resume them.
+**Mission control for Claude Code.** Every session you've run — from the terminal, VS Code, JetBrains or the Claude Desktop app, in any folder — in one local web app. See what's running, what's waiting on you, what each session cost, and pick any of them back up in a built-in terminal.
 
-## Run
+> Orbit is an independent open-source project. It is **not made by or affiliated with Anthropic**. "Claude" and "Claude Code" are trademarks of Anthropic, PBC.
+
+![Orbit board: live sessions, sessions to resume, latest handoffs and projects](docs/screenshots/board.jpg)
 
 ```bash
-npm install
-npm run build
-npm start            # opens your browser with a one-time sign-in link
+npx orbit-cc            # your sessions
+npx orbit-cc --demo     # try it on sample data first
 ```
 
-Or install the `orbit` command: `npm link`, then run `orbit` from anywhere. Running `orbit` again while it is up just reopens the browser.
+Requires Node 20+. Works on macOS, Windows and Linux. Nothing leaves your computer.
 
-Options: `--no-open`, `--port=4777`. Extra Claude config dirs: `ORBIT_EXTRA_CLAUDE_DIRS=/path/a:/path/b`.
+---
 
-## What it reads
+## Why
 
-| Source | Path | Notes |
+Claude Code saves everything locally, but scattered: transcripts per folder, a prompt history, live process files, Desktop-app sessions somewhere else, and handoff notes wherever you wrote them. After a few weeks you can't answer simple questions:
+
+- Which sessions are running right now, and which one is waiting for me?
+- Where did I work on *that* thing, and can I still resume it?
+- What did Claude do this week, and what did it cost?
+- Where's the handoff note I asked for before closing that session?
+
+Orbit answers them on one screen.
+
+## Features
+
+### Board
+Live sessions (an amber ring orbits the ones working; teal means waiting for you), the sessions you can still resume, your latest handoff notes, and every project with 30 days of activity, cost and origin.
+
+### Workspace
+A project tree on the left, tabs in the middle — full conversations with search and tool calls, or **real terminals** — and details on the right: cost, tokens, model, branch, lines changed, files edited, and copy-paste resume commands.
+
+![Workspace: project tree, conversation, session details](docs/screenshots/workspace.jpg)
+
+- **Resume** any session that still has a transcript, in the right folder, in one click.
+- **New session here**, **Shell here**, or **New session with this context** (starts Claude with a summary of the old session).
+- Terminals keep running while you look at other pages, and survive page reloads.
+
+### Timeline
+One lane per project. A thin line shows each session's span; beads mark the hours you were actually active.
+
+![Timeline: one lane per project, beads for active hours](docs/screenshots/timeline.jpg)
+
+### Handoffs
+Finds your handoff notes (`session_handoff.md`, `HANDOFF.md`, `SESSION-HANDOFF-2026-10-01.md`, `session notes.txt` …) and Claude plans, links each one to its project and the session that wrote it, and warns you when newer sessions may have made it stale. **Continue from this handoff** starts Claude in the right folder, reading the note.
+
+![Handoffs: notes grouped by project with freshness badges](docs/screenshots/handoffs.jpg)
+
+### Everywhere
+- **⌘K** — jump to any session, folder, handoff or page. Live sessions first, matches highlighted.
+- **ⓘ** on every session — hover for a quick card, click for everything.
+- **Notifications** when a session starts waiting for you (while Orbit is open).
+- **Retention warning** — Claude Code deletes transcripts after 30 days by default. Orbit tells you and can raise it to a year (with a backup of your settings).
+- Dark and light themes, keyboard shortcuts (`G B` board, `G W` workspace, `G T` timeline, `G H` handoffs).
+
+## Install
+
+```bash
+npx orbit-cc
+```
+
+or install the `orbit` command:
+
+```bash
+npm install -g orbit-cc
+orbit
+```
+
+Orbit opens your browser with a one-time sign-in link. Run `orbit` again any time to reopen it.
+
+| Option | |
+|---|---|
+| `--demo` | Generated sample data. Your real sessions are not read. Great for screenshots. |
+| `--no-open` | Don't open a browser; print the sign-in link instead. |
+| `--port=N` | Preferred port (default 4777). |
+
+**Linux:** the built-in terminal needs a C++ toolchain to build (`build-essential` and `python3` on Debian/Ubuntu). Without it, Orbit still runs; resume buttons fall back to copyable commands.
+
+## What Orbit reads
+
+| Source | Where | |
 |---|---|---|
-| Prompt history | `~/.claude/history.jsonl` | Kept forever by Claude Code; survives transcript cleanup |
-| Transcripts | `~/.claude/projects/*/*.jsonl` | Titles, cost, tokens, files edited, full conversation |
-| Live sessions | `~/.claude/sessions/*.json` | Working / waiting status; dead PIDs ignored |
-| Desktop app | `~/Library/Application Support/Claude/local-agent-mode-sessions` (mac), `%APPDATA%\Claude` (win), `~/.config/Claude` (linux) | Title, folder, model, transcript. Prompts, emails, configs never exposed |
+| Prompt history | `~/.claude/history.jsonl` | Kept long after transcripts are cleaned up |
+| Transcripts | `~/.claude/projects/*/*.jsonl` | Titles, conversation, cost, tokens, files edited |
+| Live sessions | `~/.claude/sessions/*.json` | Working / waiting; stale entries ignored |
+| Claude Desktop | macOS `~/Library/Application Support/Claude`, Windows `%APPDATA%\Claude`, Linux `~/.config/Claude` | Title, folder, model, transcript only — never prompts, emails or configs |
+| Handoff notes | Folders **you choose** on first visit | Filenames containing *handoff*, *session summary* or *session notes* (`.md`, `.txt`) |
+| Plans | `~/.claude/plans/*.md` | |
 
-`CLAUDE_CONFIG_DIR` is honoured. Orbit is read-only except one opt-in action: **Keep for 1 year** sets `cleanupPeriodDays: 365` in `settings.json` (backed up first, written atomically).
+`CLAUDE_CONFIG_DIR` is respected; add more config dirs with `ORBIT_EXTRA_CLAUDE_DIRS` (path-list).
 
-Transcript summaries are cached in `~/.orbit/summary-cache.json` (dir 0700, files 0600).
+Orbit is **read-only** over Claude's files, with one opt-in exception (the retention setting). Its own state lives in `~/.orbit/`.
+
+> Claude Code's files are not a public API and can change in any release. If you run a newer Claude Code than Orbit was tested with, Orbit tells you on the Board instead of showing wrong data.
 
 ## Security
 
-Orbit gives a browser tab a real shell, so:
-
-- Binds `127.0.0.1` only. Host header pinned (DNS-rebinding defence).
-- One-time sign-in token → `HttpOnly; SameSite=Strict` cookie → redirect to a clean URL. Token rotates after each use; the current link lives in `~/.orbit/link` (0600).
-- Every `/api` and `/ws` call needs the cookie and a same-origin (or absent) `Origin`; `null` is rejected. Mutations need an `X-Orbit` header (forces a CORS preflight Orbit never answers).
-- Strict CSP, `Referrer-Policy: no-referrer`, all transcript markdown sanitized with DOMPurify.
-- Processes are spawned with argument arrays, never shell strings. Resume only accepts session ids from the index; shells only open in known folders.
-- Terminals strip the parent's Claude session markers (`CLAUDE_CODE_CHILD_SESSION` etc.). Otherwise a session started from Orbit, when Orbit itself was launched from inside Claude Code, would silently not save its transcript.
+Orbit runs a local server that can open terminals, so it is locked down: localhost only, one-time sign-in link exchanged for an `HttpOnly; SameSite=Strict` cookie, Host and Origin pinning, a custom header on every change, a strict Content-Security-Policy, sanitized markdown, and argument-array process spawning (no shell strings). Details and how to report issues: [SECURITY.md](SECURITY.md).
 
 ## Develop
 
 ```bash
-npm test                # vitest: source readers, env scrubbing, auth
-npm run dev:web         # Vite on :5173, proxies to a running Orbit on :4777
+git clone https://github.com/swingsystems/orbit && cd orbit
+npm install && npm run build
+npm run demo
 ```
+
+`npm test` runs the readers, scanner, auth and demo tests. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Roadmap
 
-1. Session browser — Board, Workspace (tree + tabs + terminal), Timeline ✅
-2. Handoff library — finds `*handoff*` notes and Claude plans in folders you choose, links them to projects and sessions, "Continue from this handoff" ✅
-3. Search + timeline — SQLite FTS5 over prompts, transcripts and handoffs; per-day swimlanes
-4. Auto summaries — opt-in `claude -p` summaries, cached
-Then: transcript archive (with size cap), idle notifications, Windows/Linux CI, remote machines, cloud sessions.
+- [x] Sessions from terminal, IDE and Claude Desktop — Board, Workspace, Timeline
+- [x] Built-in terminal: resume, new session, shell
+- [x] Handoff library
+- [ ] Full-text search across every prompt, conversation and handoff
+- [ ] Opt-in AI summaries per session (runs through your own `claude`)
+- [ ] Transcript archive so nothing is lost to cleanup
+- [ ] Remote machines and cloud sessions
+
+## License
+
+[MIT](LICENSE)

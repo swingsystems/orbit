@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import Fastify from 'fastify';
 import fastifyCookie from '@fastify/cookie';
@@ -52,7 +53,7 @@ export async function startServer({ port = 4777, openBrowser = true } = {}) {
   app.get('/auth', async (req, reply) => {
     const sid = auth.exchange(req.query.t);
     if (!sid) return reply.code(403).type('text/html').send(page('This sign-in link was already used. Run <code>orbit</code> in your terminal to get a fresh one.'));
-    reply.setCookie(auth.cookieName, sid, { httpOnly: true, sameSite: 'strict', path: '/' });
+    reply.setCookie(auth.cookieName, sid, { httpOnly: true, sameSite: 'strict', path: '/', maxAge: auth.ttlSeconds });
     return reply.redirect('/');
   });
 
@@ -61,6 +62,8 @@ export async function startServer({ port = 4777, openBrowser = true } = {}) {
     ...indexer.state,
     terminal: { available: ptyAvailable(), error: ptyLoadError(), claude: !!which('claude') },
     retention: readRetention(),
+    demo: !!process.env.ORBIT_DEMO,
+    home: process.env.ORBIT_DISPLAY_HOME || os.homedir(),
   }));
 
   app.get('/api/session', async (req, reply) => {

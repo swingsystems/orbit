@@ -4,6 +4,8 @@ import path from 'node:path';
 import { ensureOrbitDir } from './config.js';
 
 const COOKIE = 'orbit_sid';
+const SESSION_TTL = 30 * 24 * 3600 * 1000;
+const hash = (sid) => crypto.createHash('sha256').update(sid).digest('hex');
 
 /**
  * Threat model: Orbit exposes a shell. Any web page in the user's browser can try to reach 127.0.0.1.
@@ -15,9 +17,24 @@ const COOKIE = 'orbit_sid';
  */
 export class Auth {
   constructor() {
-    this.sessions = new Set();
     this.port = 0;
+    this.file = path.join(ensureOrbitDir(), 'sessions.json');
+    this.sessions = this.load(); // sha256(sid) -> expiry; only hashes touch disk
     this.rotate();
+  }
+
+  load() {
+    try {
+      const now = Date.now();
+      const d = JSON.parse(fs.readFileSync(this.file, 'utf8'));
+      return new Map(Object.entries(d).filter(([, exp]) => exp > now));
+    } catch { return new Map(); }
+  }
+
+  save() {
+    const tmp = this.file + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(Object.fromEntries(this.sessions)), { mode: 0o600 });
+    fs.renameSync(tmp, this.file);
   }
 
   setPort(port) { this.port = port; this.writeLink(); }
@@ -51,12 +68,20 @@ export class Auth {
     const b = Buffer.from(this.bootToken);
     if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
     const sid = crypto.randomBytes(32).toString('base64url');
-    this.sessions.add(sid);
+    this.sessions.set(hash(sid), Date.now() + SESSION_TTL);
+    this.save();
     this.rotate();
     return sid;
   }
 
-  valid(cookies) { const sid = cookies && cookies[COOKIE]; return !!sid && this.sessions.has(sid); }
+  valid(cookies) {
+    const sid = cookies && cookies[COOKIE];
+    if (!sid) return false;
+    const exp = this.sessions.get(hash(sid));
+    return !!exp && exp > Date.now();
+  }
+
+  get ttlSeconds() { return SESSION_TTL / 1000; }
 
   get cookieName() { return COOKIE; }
 }

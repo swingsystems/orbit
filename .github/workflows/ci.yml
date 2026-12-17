@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.os }} · Node ${{ matrix.node }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        node: [20, 22]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - name: Install
+        run: npm ci
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Test
+        run: npm test
+      - name: Build UI
+        run: npm run build
+      - name: Terminal (node-pty) loads
+        shell: bash
+        run: |
+          node -e "import('./server/pty.js').then(m => { console.log('pty available:', m.ptyAvailable(), m.ptyLoadError() || ''); if (!m.ptyAvailable() && process.platform !== 'linux') process.exit(1); })"
+      - name: Server boots in demo mode
+        shell: bash
+        run: |
+          node bin/orbit.js --demo --no-open --port=4790 > orbit.log 2>&1 &
+          for i in $(seq 1 30); do grep -q "Orbit is running" orbit.log && break; sleep 1; done
+          cat orbit.log
+          grep -q "Orbit is running" orbit.log
+          code=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:4790/api/index)
+          test "$code" = "401"

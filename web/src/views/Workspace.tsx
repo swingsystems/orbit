@@ -274,7 +274,7 @@ function InfoPanel({ s, d, projectCwd }: { s?: Session; d?: SessionDetail; proje
       {s.resumable && (
         <div className="copyrow">
           <span className="eyebrow">Resume from any terminal</span>
-          <button className="copy mono" onClick={() => copy('cmd', cmd)}>{copied === 'cmd' ? 'Copied' : cmd}</button>
+          <button className="copy mono" onClick={() => copy('cmd', cmd)} title="Copies the full command">{copied === 'cmd' ? 'Copied' : `cd ${JSON.stringify(tildify(s.cwd, o.home))} && claude --resume ${s.id}`}</button>
         </div>
       )}
       <HandoffList cwd={s.cwd} />

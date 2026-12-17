@@ -1,0 +1,37 @@
+name: Bug report
+description: Something in Orbit is wrong or broken
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks! Please **do not paste transcripts, prompts or file paths you would not share publicly**. Reproduce with `orbit --demo` if you can.
+        Security problems: use Security → Report a vulnerability instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+  - type: input
+    id: orbit
+    attributes:
+      label: Orbit version (`orbit --version`)
+    validations:
+      required: true
+  - type: input
+    id: claude
+    attributes:
+      label: Claude Code version (`claude --version`)
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: OS, Node version and browser
+    validations:
+      required: true

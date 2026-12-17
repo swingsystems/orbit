@@ -68,6 +68,12 @@ export function Board() {
         </section>
       )}
 
+      {data.compat && !data.compat.ok && (
+        <section className="notice soft">
+          <div>{data.compat.notes.map((n) => <p key={n} className="compat-note">{n}</p>)}</div>
+        </section>
+      )}
+
       {live.length > 0 && (
         <section className="block">
           <h2 className="block-h">Live now <span>{live.length}</span></h2>

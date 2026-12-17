@@ -16,11 +16,11 @@ describe('handoff scanner', () => {
     w('proj/node_modules/pkg/HANDOFF.md');
     w('proj/.git/HANDOFF.md');
     w('proj/README.md');
-    fs.symlinkSync(path.join(tmp, 'proj'), path.join(tmp, 'loop'));
+    try { fs.symlinkSync(path.join(tmp, 'proj'), path.join(tmp, 'loop'), 'dir'); } catch { /* Windows without symlink rights */ }
     const claude = path.join(tmp, '.claude');
     w('.claude/plans/brave-plan.md', '# Plan: ship it');
     const r = scanHandoffs({ roots: [tmp], claudeDirs: [claude] });
-    const names = r.items.map((i) => `${i.kind}:${path.relative(tmp, i.path)}`).sort();
+    const names = r.items.map((i) => `${i.kind}:${path.relative(tmp, i.path).split(path.sep).join('/')}`).sort();
     expect(names).toEqual([
       'handoff:proj/Session Notes.txt',
       'handoff:proj/docs/SESSION-HANDOFF-2026-10-01.md',

@@ -131,7 +131,7 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const home = useMemo(() => guessHome(data?.projects.map((p) => p.cwd) ?? []), [data]);
+  const home = useMemo(() => data?.home ?? guessHome(data?.projects.map((p) => p.cwd) ?? []), [data]);
 
   if (loadErr && !data) return <div className="boot"><p>{loadErr}</p></div>;
   if (!data) return <div className="boot"><div className="spinner big" aria-label="Loading" /></div>;
@@ -172,6 +172,7 @@ export default function App() {
             <span>Search sessions, folders, prompts</span><kbd>⌘K</kbd>
           </button>
           <div className="top-right">
+            {data.demo && <span className="demochip" title="Orbit is showing generated sample data, not your sessions">Demo data</span>}
             <button className={`livechip ${live.length ? 'on' : ''}`} onClick={() => setPage('board')} title="Sessions running now">
               <span className={`dot ${live.length ? 'busy' : 'ended'}`} /> {live.length} live{waiting ? <b> · {waiting} waiting</b> : null}
             </button>

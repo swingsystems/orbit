@@ -5,6 +5,7 @@ import { readHistory } from './sources/history.js';
 import { listTranscriptFiles, summarizeTranscript, originFromEntrypoint, decodeProjectDir } from './sources/transcripts.js';
 import { readLive } from './sources/live.js';
 import { readDesktopSessions } from './sources/desktop.js';
+import { checkCompat } from './compat.js';
 
 const DAY = 86400000;
 const CACHE_VERSION = 3;
@@ -64,6 +65,7 @@ export class Indexer {
     const sessions = new Map(); // key -> session
     const dirs = claudeDirs();
     const sources = { claudeDirs: dirs, desktop: desktopDir(), counts: {} };
+    let transcriptFiles = 0, parsedTranscripts = 0;
 
     for (const dir of dirs) {
       const live = readLive(dir);
@@ -79,8 +81,10 @@ export class Indexer {
         }));
       }
       for (const { file, encodedDir } of files) {
+        transcriptFiles++;
         const t = await this.cache.get(file);
         if (!t) continue;
+        if (t.messages > 0) parsedTranscripts++;
         const s = sessions.get(t.id) || base({ key: t.id, id: t.id, configDir: dir });
         mergeTranscript(s, t);
         if (!s.cwd) { s.cwd = decodeProjectDir(encodedDir); s.cwdConfidence = 'low'; }
@@ -155,6 +159,7 @@ export class Indexer {
       projects: [...projects.values()].sort((a, b) => b.live - a.live || b.lastActiveAt - a.lastActiveAt),
       generatedAt: now,
       sources,
+      compat: checkCompat({ sessions: list, transcriptFiles, parsedTranscripts }),
     };
     return this.state;
   }

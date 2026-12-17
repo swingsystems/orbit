@@ -8,7 +8,8 @@ const home = os.homedir();
 export function claudeDirs() {
   const dirs = new Set();
   if (process.env.CLAUDE_CONFIG_DIR) dirs.add(path.resolve(process.env.CLAUDE_CONFIG_DIR));
-  dirs.add(path.join(home, '.claude'));
+  // Demo mode reads only the generated config dir, never the real ~/.claude.
+  if (!process.env.ORBIT_DEMO) dirs.add(path.join(home, '.claude'));
   for (const extra of (process.env.ORBIT_EXTRA_CLAUDE_DIRS || '').split(path.delimiter)) {
     if (extra) dirs.add(path.resolve(extra));
   }
@@ -17,6 +18,8 @@ export function claudeDirs() {
 
 /** Claude Desktop app data dir, per OS. */
 export function desktopDir() {
+  if (process.env.ORBIT_DESKTOP_DIR) return exists(process.env.ORBIT_DESKTOP_DIR) ? path.resolve(process.env.ORBIT_DESKTOP_DIR) : null;
+  if (process.env.ORBIT_DEMO) return null;
   const p = process.platform;
   const dir =
     p === 'darwin' ? path.join(home, 'Library', 'Application Support', 'Claude')

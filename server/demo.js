@@ -1,0 +1,152 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
+
+/**
+ * `orbit --demo`: build a believable, entirely fake Claude Code footprint in a temp dir and point Orbit at it.
+ * Used for screenshots, docs and trying Orbit without exposing real sessions.
+ */
+const HOUR = 3600000, DAY = 24 * HOUR;
+
+const PROJECTS = [
+  { dir: 'acme-api', branch: 'feat/rate-limits', sessions: [
+    ['Add per-tenant rate limiting to the public API', 'Rate limits for tenants', 0.02, 41, 6.84, true],
+    ['Why is /v2/orders p95 at 900ms? Profile it', 'Orders endpoint latency', 2.3, 18, 3.12],
+    ['Write integration tests for the webhook retry queue', 'Webhook retry tests', 6.1, 25, 4.4],
+    ['Migrate auth middleware to the new session store', 'Session store migration', 12.4, 33, 7.9],
+  ] },
+  { dir: 'design-system', branch: 'main', sessions: [
+    ['Audit Button and Input for keyboard focus and contrast', 'Focus + contrast audit', 0.15, 12, 1.92, 'idle'],
+    ['Port the color tokens to CSS custom properties with dark mode', 'Tokens to CSS variables', 3.2, 21, 2.75],
+    ['Document the Tooltip component with usage examples', 'Tooltip docs', 9.5, 7, 0.88],
+  ] },
+  { dir: 'data-pipeline', branch: 'fix/dedupe', sessions: [
+    ['Nightly job double-counts events after the DST change. Find and fix', 'DST double counting', 1.1, 29, 5.31],
+    ['Backfill March events into the warehouse in 1-day chunks', 'March backfill', 4.8, 15, 2.2],
+    ['Add a data-quality check that fails the run on null user_ids', 'Null user_id check', 15.2, 9, 1.1],
+  ] },
+  { dir: 'marketing-site', branch: 'main', sessions: [
+    ['Rewrite the pricing page hero and make it responsive', 'Pricing page hero', 1.9, 14, 1.65],
+    ['Fix layout shift on the blog index (CLS 0.31)', 'Blog CLS fix', 7.7, 6, 0.7],
+  ] },
+  { dir: 'ml-experiments', branch: 'exp/distill', sessions: [
+    ['Compare the distilled model against baseline on the eval set and chart it', 'Distillation eval', 2.9, 22, 8.4],
+    ['Clean up the training notebook into a script with CLI flags', 'Notebook to CLI', 18.5, 11, 1.4],
+  ] },
+];
+
+const DESKTOP = [
+  ['Draft the Q3 roadmap memo from these notes', 'Q3 roadmap memo', 1.4],
+  ['Summarize the customer interview transcripts by theme', 'Interview themes', 5.2],
+  ['Turn this spreadsheet into a weekly KPI summary', 'Weekly KPI summary', 8.9],
+];
+
+const HANDOFFS = [
+  ['acme-api', 'docs/session_handoff.md', 0.3, `# Session Handoff — Tenant rate limits
+
+## Where things stand
+- Token-bucket limiter in \`src/limits/bucket.ts\`, wired into the gateway middleware.
+- Limits come from \`tenants.plan\`; defaults: free 60/min, pro 600/min, enterprise configurable.
+- 38 of 41 integration tests pass. The 3 failures are the burst tests: Redis TTL rounding.
+
+## Next steps
+1. Fix TTL rounding (use PX, not EX) and re-run \`npm run test:int\`.
+2. Add the \`X-RateLimit-*\` headers to the OpenAPI spec.
+3. Load-test with k6 at 2x peak before enabling for all tenants.
+
+## Decisions
+- Per-tenant, not per-key: support asked for it and it matches billing.
+`],
+  ['data-pipeline', 'HANDOFF.md', 1.2, `# Handoff: DST double counting
+
+Root cause: the nightly window used local midnight; on the DST change the window was 25h.
+Fixed by computing windows in UTC. Backfill for the two affected days is **not** run yet.
+
+Next: run \`make backfill DAYS=2026-03-08,2026-03-09\` and compare totals with the finance export.
+`],
+  ['design-system', 'SESSION-HANDOFF-2026-12-10.md', 7, `# Session Handoff — Tokens to CSS variables
+
+All color tokens are now CSS custom properties. Dark mode works for Button, Input, Card.
+Still on hex values: Tooltip, Toast. Storybook theme switcher added.
+`],
+  ['ml-experiments', 'session-notes.md', 3, `# Distillation eval notes
+
+Distilled model: 96.1% of baseline accuracy at 38% of the latency. Charts in \`reports/eval.png\`.
+Open question: rerun with the long-context split before deciding.
+`],
+];
+
+export function makeDemo() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-demo-'));
+  const home = path.join(root, 'home');
+  const claude = path.join(home, '.claude');
+  const desktop = path.join(home, '.config', 'Claude');
+  const orbitHome = path.join(home, '.orbit');
+  const now = Date.now();
+  const w = (p, data) => { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, data); };
+  const jl = (rows) => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
+  const uuid = () => crypto.randomUUID();
+
+  const history = [];
+  for (const p of PROJECTS) {
+    const cwd = path.join(home, 'Projects', p.dir);
+    fs.mkdirSync(path.join(cwd, 'src'), { recursive: true });
+    w(path.join(cwd, 'README.md'), `# ${p.dir}\n`);
+    for (const [prompt, title, daysAgo, turns, cost, live] of p.sessions) {
+      const id = uuid();
+      const end = now - daysAgo * DAY;
+      const start = end - Math.min(turns * 6 * 60000, 10 * HOUR);
+      const rows = [{ type: 'ai-title', aiTitle: title, sessionId: id }];
+      const step = (end - start) / turns;
+      const followups = ['Looks good, keep going', 'Run the tests', 'Can you explain that change?', 'Ship it', 'Try a simpler approach'];
+      for (let i = 0; i < turns; i++) {
+        const t = new Date(start + i * step).toISOString();
+        const text = i === 0 ? prompt : followups[i % followups.length];
+        history.push({ display: text, pastedContents: {}, timestamp: start + i * step, project: cwd, sessionId: id });
+        rows.push({ type: 'user', sessionId: id, cwd, gitBranch: p.branch, version: '2.1.300', entrypoint: 'cli', timestamp: t, message: { role: 'user', content: text } });
+        rows.push({ type: 'assistant', sessionId: id, cwd, gitBranch: p.branch, version: '2.1.300', timestamp: t, message: {
+          role: 'assistant', model: 'claude-opus-5-5',
+          usage: { input_tokens: 1200, output_tokens: 640, cache_read_input_tokens: 42000, cache_creation_input_tokens: 3000 },
+          content: [
+            { type: 'text', text: i === 0 ? `I'll start by reading the relevant code in \`src/\`, then propose a plan.\n\n**Plan**\n1. Find the current implementation\n2. Make the change with tests\n3. Run the suite` : 'Done. Tests pass locally. Next I would tidy the edge cases.' },
+            ...(i % 3 === 1 ? [{ type: 'tool_use', id: uuid(), name: 'Edit', input: { file_path: path.join(cwd, 'src', `${title.split(' ')[0].toLowerCase()}.ts`) } }] : []),
+          ],
+        } });
+      }
+      rows.push({ type: 'cost-state', sessionId: id, totalCostUSD: cost, totalLinesAdded: turns * 9, totalLinesRemoved: turns * 3 });
+      const enc = cwd.replace(/[^A-Za-z0-9]/g, '-');
+      w(path.join(claude, 'projects', enc, `${id}.jsonl`), jl(rows));
+      if (live) {
+        const pid = live === 'idle' ? process.ppid : process.pid;
+        w(path.join(claude, 'sessions', `${pid}.json`), JSON.stringify({
+          pid, sessionId: id, cwd, name: p.dir, status: live === 'idle' ? 'idle' : 'busy', startedAt: start,
+          updatedAt: now - 60000, kind: 'interactive', entrypoint: 'cli', version: '2.1.300',
+        }));
+      }
+    }
+  }
+  history.sort((a, b) => a.timestamp - b.timestamp);
+  w(path.join(claude, 'history.jsonl'), jl(history));
+  w(path.join(claude, 'settings.json'), JSON.stringify({ cleanupPeriodDays: 365 }, null, 2));
+  w(path.join(claude, 'plans', 'calm-orbiting-heron.md'), '# Plan: per-tenant rate limits\n\n## Context\nSupport wants limits per tenant, aligned with billing plans.\n\n## Steps\n1. Token bucket in Redis\n2. Middleware + headers\n3. Load test\n');
+
+  const base = path.join(desktop, 'local-agent-mode-sessions', 'demo-account', 'demo-org');
+  for (const [prompt, title, daysAgo] of DESKTOP) {
+    const id = `local_${uuid()}`;
+    w(path.join(base, `${id}.json`), JSON.stringify({
+      sessionId: id, cliSessionId: uuid(), title, userSelectedFolders: [], initialMessage: prompt,
+      createdAt: now - daysAgo * DAY - HOUR, lastActivityAt: now - daysAgo * DAY, model: 'claude-opus-5-5', isArchived: false,
+    }));
+  }
+
+  for (const [dir, rel, daysAgo, body] of HANDOFFS) {
+    const f = path.join(home, 'Projects', dir, rel);
+    w(f, body);
+    const t = new Date(now - daysAgo * DAY);
+    fs.utimesSync(f, t, t);
+  }
+  w(path.join(orbitHome, 'config.json'), JSON.stringify({ handoffRoots: [path.join(home, 'Projects')] }));
+
+  return { root, home, claude, desktop, orbitHome };
+}

@@ -23,7 +23,7 @@ export function Timeline() {
     const by = new Map<string, Session[]>();
     for (const s of o.data.sessions) {
       if (s.lastActiveAt < start || !s.lastActiveAt) continue;
-      const k = s.cwd ?? '(no folder)';
+      const k = s.cwd ?? 'No folder';
       if (!by.has(k)) by.set(k, []);
       by.get(k)!.push(s);
     }

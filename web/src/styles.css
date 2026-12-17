@@ -383,3 +383,6 @@ button.linkish { border: none; background: none; padding: 2px 0; color: var(--bl
 .hlink { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
 .hlink-main { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; text-align: left; border: none; background: none; padding: 4px 6px; border-radius: 7px; }
 @media (max-width: 960px) { .hlib { grid-template-columns: minmax(0, 1fr); } .hreader { display: none; } }
+
+.compat-note { margin: 0; color: var(--dim); }
+.demochip { font-size: 12px; padding: 3px 10px; border-radius: 99px; color: var(--violet); border: 1px dashed color-mix(in srgb, var(--violet) 60%, transparent); }

@@ -27,6 +27,9 @@ export interface IndexData {
   sources: { claudeDirs: string[]; desktop: string | null; counts: Record<string, unknown> };
   terminal: { available: boolean; error: string | null; claude: boolean };
   retention: { days: number; explicit: boolean; file: string };
+  compat?: { testedUpTo: string; newest: string | null; ok: boolean; notes: string[] };
+  demo?: boolean;
+  home?: string;
 }
 
 export interface TEvent { kind: 'user' | 'assistant' | 'tool_use' | 'tool_result'; ts: number; text?: string; name?: string; input?: string; error?: boolean }
