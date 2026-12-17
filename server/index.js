@@ -1,0 +1,221 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import Fastify from 'fastify';
+import fastifyCookie from '@fastify/cookie';
+import fastifyStatic from '@fastify/static';
+import fastifyWs from '@fastify/websocket';
+import open from 'open';
+import { Auth } from './auth.js';
+import { Indexer } from './indexer.js';
+import { TermManager, ptyAvailable, ptyLoadError, which } from './pty.js';
+import { loadTranscriptEvents } from './sources/transcripts.js';
+import { HandoffIndex } from './handoffIndex.js';
+import { readHandoffContent } from './sources/handoffs.js';
+import { claudeDirs } from './config.js';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const webDir = path.join(here, '..', 'dist', 'web');
+const REFRESH_MS = 4000;
+
+export async function startServer({ port = 4777, openBrowser = true } = {}) {
+  const auth = new Auth();
+  const indexer = new Indexer();
+  const terms = new TermManager();
+  await indexer.refresh();
+  const handoffs = new HandoffIndex(indexer);
+  handoffs.scan();
+
+  const app = Fastify({ logger: false, bodyLimit: 1024 * 1024 });
+  await app.register(fastifyCookie);
+  await app.register(fastifyWs);
+
+  // ---- security gate -------------------------------------------------------
+  app.addHook('onRequest', async (req, reply) => {
+    if (!auth.allowedHost(req.headers.host)) return reply.code(403).send('Bad host');
+    reply.header('Referrer-Policy', 'no-referrer');
+    reply.header('X-Content-Type-Options', 'nosniff');
+    reply.header('X-Frame-Options', 'DENY');
+    reply.header('Content-Security-Policy', [
+      "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data:",
+      "font-src 'self' data:", `connect-src 'self' ws://127.0.0.1:${auth.port} ws://localhost:${auth.port}`,
+      "frame-ancestors 'none'", "base-uri 'none'", "form-action 'none'",
+    ].join('; '));
+    const url = req.url;
+    const guarded = url.startsWith('/api') || url.startsWith('/ws');
+    if (!guarded) return;
+    if (!auth.allowedOrigin(req.headers.origin)) return reply.code(403).send({ error: 'Bad origin' });
+    if (!auth.valid(req.cookies)) return reply.code(401).send({ error: 'Not signed in. Open Orbit from the link in your terminal.' });
+    if (req.method !== 'GET' && req.headers['x-orbit'] !== '1') return reply.code(403).send({ error: 'Missing X-Orbit header' });
+  });
+
+  app.get('/auth', async (req, reply) => {
+    const sid = auth.exchange(req.query.t);
+    if (!sid) return reply.code(403).type('text/html').send(page('This sign-in link was already used. Run <code>orbit</code> in your terminal to get a fresh one.'));
+    reply.setCookie(auth.cookieName, sid, { httpOnly: true, sameSite: 'strict', path: '/' });
+    return reply.redirect('/');
+  });
+
+  // ---- data ---------------------------------------------------------------
+  app.get('/api/index', async () => ({
+    ...indexer.state,
+    terminal: { available: ptyAvailable(), error: ptyLoadError(), claude: !!which('claude') },
+    retention: readRetention(),
+  }));
+
+  app.get('/api/session', async (req, reply) => {
+    const s = indexer.get(String(req.query.key || ''));
+    if (!s) return reply.code(404).send({ error: 'Session not found' });
+    const events = s.transcript ? await loadTranscriptEvents(s.transcript) : null;
+    const { configDir, ...rest } = s;
+    return { ...rest, transcript: !!s.transcript, transcriptPath: s.transcript, events };
+  });
+
+  // ---- handoffs ------------------------------------------------------------
+  app.get('/api/handoffs', async () => handoffs.state());
+
+  app.post('/api/handoffs/roots', async (req, reply) => {
+    const roots = req.body && req.body.roots;
+    if (!Array.isArray(roots) || roots.length > 200) return reply.code(400).send({ error: 'Send a list of folders' });
+    handoffs.setRoots(roots);
+    return handoffs.state();
+  });
+
+  app.post('/api/handoffs/rescan', async () => { await indexer.refresh(); return handoffs.scan(); });
+
+  app.get('/api/handoff', async (req, reply) => {
+    const h = handoffs.get(String(req.query.id || ''));
+    if (!h) return reply.code(404).send({ error: 'Handoff not found. It may have been moved; rescan.' });
+    const content = readHandoffContent(h.path);
+    if (content == null) return reply.code(410).send({ error: 'File is gone or too large to show.' });
+    return { ...h, content };
+  });
+
+  // ---- terminals ------------------------------------------------------------
+  app.get('/api/terminals', async () => terms.list());
+
+  app.post('/api/terminals', async (req, reply) => {
+    const { mode, key, cwd, prompt } = req.body || {};
+    try {
+      if (mode === 'resume') {
+        const s = indexer.get(String(key));
+        if (!s || !s.resumable) return reply.code(400).send({ error: 'This session cannot be resumed (transcript gone or folder missing).' });
+        return terms.create({ mode, sessionId: s.id, cwd: s.cwd, title: shortTitle(s) });
+      }
+      if (mode === 'handoff') {
+        const h = handoffs.get(String(req.body.id || ''));
+        if (!h) return reply.code(400).send({ error: 'Unknown handoff' });
+        const dir = h.project && fs.existsSync(h.project) ? h.project : h.dir;
+        const rel = path.relative(dir, h.path) || h.path;
+        const prompt = `Read the handoff note at ${JSON.stringify(rel)} and continue the work it describes. `
+          + 'Start by summarizing where things stand and the next steps in a few lines, then ask me which to do first.';
+        return terms.create({ mode: 'new', cwd: dir, prompt, title: `handoff · ${path.basename(dir)}` });
+      }
+      if (mode === 'new' || mode === 'shell') {
+        if (cwd && !knownFolder(indexer, cwd)) return reply.code(400).send({ error: 'Unknown folder' });
+        return terms.create({ mode, cwd, prompt: typeof prompt === 'string' ? prompt.slice(0, 8000) : undefined,
+          title: `${mode === 'shell' ? 'shell' : 'claude'} · ${cwd ? path.basename(cwd) : '~'}` });
+      }
+      return reply.code(400).send({ error: 'Unknown mode' });
+    } catch (e) {
+      return reply.code(500).send({ error: e.message });
+    }
+  });
+
+  app.delete('/api/terminals/:id', async (req) => { terms.close(req.params.id); return { ok: true }; });
+
+  app.get('/ws/term/:id', { websocket: true }, (socket, req) => {
+    const t = terms.get(req.params.id);
+    if (!t) return socket.close(4404, 'no such terminal');
+    t.attach(socket);
+  });
+
+  // ---- actions ---------------------------------------------------------------
+  app.post('/api/reveal', async (req, reply) => {
+    const hid = req.body && req.body.handoff;
+    const h = hid ? handoffs.get(String(hid)) : null;
+    const p = h ? h.dir : req.body && req.body.path;
+    if (typeof p !== 'string' || (!h && !knownFolder(indexer, p)) || !fs.existsSync(p)) return reply.code(400).send({ error: 'Unknown folder' });
+    await open(p);
+    return { ok: true };
+  });
+
+  app.post('/api/retention', async (req, reply) => {
+    const days = Number(req.body && req.body.days);
+    if (!Number.isInteger(days) || days < 30 || days > 3650) return reply.code(400).send({ error: 'Pick between 30 and 3650 days' });
+    try { return writeRetention(days); } catch (e) { return reply.code(500).send({ error: e.message }); }
+  });
+
+  // ---- UI -----------------------------------------------------------------
+  if (fs.existsSync(webDir)) {
+    await app.register(fastifyStatic, { root: webDir, index: false, wildcard: false });
+    app.get('/*', async (req, reply) => {
+      if (!auth.valid(req.cookies)) return reply.type('text/html').send(page('Open Orbit from the link printed in your terminal (or run <code>orbit</code> again).'));
+      return reply.sendFile('index.html');
+    });
+  } else {
+    app.get('/', async (req, reply) => reply.type('text/html').send(page('UI not built. Run <code>npm run build</code>.')));
+  }
+
+  // ---- listen ----------------------------------------------------------------
+  let bound = 0;
+  for (let p = port; p < port + 20 && !bound; p++) {
+    try { await app.listen({ host: '127.0.0.1', port: p }); bound = p; } catch (e) { if (e.code !== 'EADDRINUSE') throw e; }
+  }
+  if (!bound) throw new Error(`No free port in ${port}-${port + 19}`);
+  auth.setPort(bound);
+
+  const timer = setInterval(() => indexer.refresh().then(() => handoffs.link()).catch(() => {}), REFRESH_MS);
+  const shutdown = () => { clearInterval(timer); terms.closeAll(); app.close().finally(() => process.exit(0)); };
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
+
+  const url = auth.bootUrl();
+  console.log(`\n  Orbit is running → http://127.0.0.1:${bound}`);
+  console.log(`  ${indexer.state.sessions.length} sessions in ${indexer.state.projects.length} folders`);
+  if (!ptyAvailable()) console.log(`  Terminal disabled: ${ptyLoadError()}`);
+  console.log(`\n  Sign-in link (one use): ${url}\n`);
+  if (openBrowser) open(url).catch(() => {});
+  return { app, port: bound, auth };
+}
+
+function knownFolder(indexer, p) {
+  return indexer.state.projects.some((x) => x.cwd === p) || indexer.state.sessions.some((s) => s.desktop?.outputsDir === p);
+}
+
+function shortTitle(s) {
+  const t = s.displayTitle || s.id;
+  return t.length > 28 ? t.slice(0, 27) + '…' : t;
+}
+
+function settingsFile() { return path.join(claudeDirs()[0] || '', 'settings.json'); }
+
+function readRetention() {
+  try {
+    const d = JSON.parse(fs.readFileSync(settingsFile(), 'utf8'));
+    const v = d.cleanupPeriodDays;
+    return { days: Number.isFinite(v) ? v : 30, explicit: Number.isFinite(v), file: settingsFile() };
+  } catch {
+    return { days: 30, explicit: false, file: settingsFile() };
+  }
+}
+
+/** Patch one key in settings.json: backup, atomic write, re-validate. */
+function writeRetention(days) {
+  const file = settingsFile();
+  let raw = '{}';
+  try { raw = fs.readFileSync(file, 'utf8'); } catch {}
+  const data = JSON.parse(raw); // throws on invalid file: we refuse to touch it
+  const backup = `${file}.orbit-backup-${Date.now()}`;
+  if (fs.existsSync(file)) fs.copyFileSync(file, backup);
+  data.cleanupPeriodDays = days;
+  const tmp = `${file}.orbit-tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n');
+  JSON.parse(fs.readFileSync(tmp, 'utf8'));
+  fs.renameSync(tmp, file);
+  return { ...readRetention(), backup };
+}
+
+function page(msg) {
+  return `<!doctype html><meta charset="utf-8"><title>Orbit</title><style>body{font:16px system-ui;background:#0f1420;color:#e6e8ee;display:grid;place-items:center;height:100vh;margin:0}code{background:#1d2433;padding:2px 6px;border-radius:4px}</style><p>${msg}</p>`;
+}

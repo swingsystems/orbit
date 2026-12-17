@@ -1,0 +1,45 @@
+import { createContext, useContext } from 'react';
+import type { Handoff, HandoffState, IndexData, Project, Session, TermInfo } from './api';
+
+export type Page = 'board' | 'workspace' | 'timeline' | 'handoffs';
+export type Tab = { type: 'session'; key: string } | { type: 'term'; id: string } | { type: 'project'; cwd: string };
+
+export interface Orbit {
+  data: IndexData;
+  home?: string;
+  page: Page;
+  setPage: (p: Page) => void;
+  terms: TermInfo[];
+  termSession: Record<string, string>; // termId -> session key it resumed
+  tabs: Tab[];
+  activeTab: Tab | null;
+  openSession: (s: Session) => void;
+  openProject: (p: Project | string | null) => void;
+  focusTab: (t: Tab) => void;
+  closeTab: (t: Tab) => void;
+  resume: (s: Session) => void;
+  newHere: (cwd: string | null, prompt?: string) => void;
+  shellHere: (cwd: string | null) => void;
+  reveal: (p: string) => void;
+  canTerm: boolean;
+  treeFilter: string;
+  setTreeFilter: (q: string) => void;
+  projectFocus: string | null;
+  flash: (m: string) => void;
+  handoffs: HandoffState | null;
+  setHandoffs: (h: HandoffState) => void;
+  openHandoff: (h: Handoff | string) => void;
+  handoffFocus: string | null;
+  continueHandoff: (h: Handoff) => void;
+  handoffsFor: (cwd: string | null | undefined) => Handoff[];
+}
+
+export const OrbitCtx = createContext<Orbit | null>(null);
+export function useOrbit() {
+  const o = useContext(OrbitCtx);
+  if (!o) throw new Error('OrbitCtx missing');
+  return o;
+}
+
+export const tabId = (t: Tab) => (t.type === 'session' ? `s:${t.key}` : t.type === 'term' ? `t:${t.id}` : `p:${t.cwd}`);
+export const sameTab = (a: Tab | null, b: Tab | null) => !!a && !!b && tabId(a) === tabId(b);

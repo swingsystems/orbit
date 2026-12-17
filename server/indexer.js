@@ -1,0 +1,217 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { claudeDirs, desktopDir, ensureOrbitDir, exists } from './config.js';
+import { readHistory } from './sources/history.js';
+import { listTranscriptFiles, summarizeTranscript, originFromEntrypoint, decodeProjectDir } from './sources/transcripts.js';
+import { readLive } from './sources/live.js';
+import { readDesktopSessions } from './sources/desktop.js';
+
+const DAY = 86400000;
+const CACHE_VERSION = 3;
+const GENERIC = new Set(['outputs', 'output', 'uploads', 'src', 'docs', 'tmp', 'temp', 'build', 'dist', 'app', 'web', 'server', 'data']);
+/** Folder label: basename, plus parent when the basename alone says nothing ("outputs"). */
+function folderName(cwd) {
+  const parts = cwd.split(/[\\/]/).filter(Boolean);
+  const last = parts.at(-1) || cwd;
+  return GENERIC.has(last.toLowerCase()) && parts.length > 1 ? `${parts.at(-2)}/${last}` : last;
+}
+
+/** Transcript summaries cached on disk by path+mtime+size, so startup is fast. */
+class SummaryCache {
+  constructor() {
+    this.file = path.join(ensureOrbitDir(), 'summary-cache.json');
+    this.map = new Map();
+    this.dirty = false;
+    try {
+      const d = JSON.parse(fs.readFileSync(this.file, 'utf8'));
+      if (d.v === CACHE_VERSION) this.map = new Map(Object.entries(d.entries));
+    } catch {}
+  }
+  async get(file) {
+    const st = fs.statSync(file, { throwIfNoEntry: false });
+    if (!st) return null;
+    const hit = this.map.get(file);
+    if (hit && hit.mtime === st.mtimeMs && hit.bytes === st.size) return hit;
+    const s = await summarizeTranscript(file);
+    this.map.set(file, s);
+    this.dirty = true;
+    return s;
+  }
+  flush() {
+    if (!this.dirty) return;
+    const tmp = this.file + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify({ v: CACHE_VERSION, entries: Object.fromEntries(this.map) }), { mode: 0o600 });
+    fs.renameSync(tmp, this.file);
+    this.dirty = false;
+  }
+}
+
+export class Indexer {
+  constructor() {
+    this.cache = new SummaryCache();
+    this.state = { sessions: [], projects: [], generatedAt: 0, sources: {} };
+    this.byKey = new Map();
+    this.building = null;
+  }
+
+  async refresh() {
+    if (this.building) return this.building;
+    this.building = this._build().finally(() => { this.building = null; });
+    return this.building;
+  }
+
+  async _build() {
+    const sessions = new Map(); // key -> session
+    const dirs = claudeDirs();
+    const sources = { claudeDirs: dirs, desktop: desktopDir(), counts: {} };
+
+    for (const dir of dirs) {
+      const live = readLive(dir);
+      const hist = await readHistory(dir);
+      const files = listTranscriptFiles(path.join(dir, 'projects'));
+      sources.counts[dir] = { history: hist.size, transcripts: files.length, live: live.size };
+
+      for (const h of hist.values()) {
+        sessions.set(h.id, base({
+          key: h.id, id: h.id, origin: 'cli', configDir: dir, cwd: h.cwd,
+          firstPrompt: h.firstPrompt, lastPrompt: h.lastPrompt, prompts: h.prompts,
+          startedAt: h.startedAt, lastActiveAt: h.lastActiveAt, inHistory: true, promptLog: h.promptLog,
+        }));
+      }
+      for (const { file, encodedDir } of files) {
+        const t = await this.cache.get(file);
+        if (!t) continue;
+        const s = sessions.get(t.id) || base({ key: t.id, id: t.id, configDir: dir });
+        mergeTranscript(s, t);
+        if (!s.cwd) { s.cwd = decodeProjectDir(encodedDir); s.cwdConfidence = 'low'; }
+        sessions.set(t.id, s);
+      }
+      for (const [id, l] of live) {
+        const s = sessions.get(id) || base({ key: id, id, configDir: dir, cwd: l.cwd, startedAt: l.startedAt, lastActiveAt: l.updatedAt });
+        s.live = l;
+        if (!s.cwd) s.cwd = l.cwd;
+        if (l.entrypoint && s.origin === 'cli') s.origin = originFromEntrypoint(l.entrypoint);
+        s.lastActiveAt = Math.max(s.lastActiveAt, l.updatedAt || 0);
+        sessions.set(id, s);
+      }
+    }
+
+    for (const d of readDesktopSessions(sources.desktop)) {
+      const key = `desktop:${d.id}`;
+      const s = base({
+        key, id: d.cliSessionId || d.id, origin: 'desktop', cwd: d.cwd, title: d.title, model: d.model,
+        firstPrompt: d.firstPrompt, startedAt: d.startedAt, lastActiveAt: d.lastActiveAt,
+      });
+      s.desktop = { archived: d.archived, folders: d.folders, outputsDir: d.outputsDir };
+      if (d.transcript) {
+        const t = await this.cache.get(d.transcript);
+        if (t) { mergeTranscript(s, t); s.origin = 'desktop'; s.cwd = d.cwd; }
+      }
+      if (!s.title) s.title = d.title;
+      sessions.set(key, s);
+    }
+    sources.counts.desktop = [...sessions.values()].filter((s) => s.origin === 'desktop').length;
+    this.cache.flush();
+
+    const now = Date.now();
+    const cwdExists = new Map();
+    const list = [...sessions.values()];
+    for (const s of list) {
+      if (s.cwd && !cwdExists.has(s.cwd)) cwdExists.set(s.cwd, exists(s.cwd));
+      s.cwdExists = s.cwd ? cwdExists.get(s.cwd) : false;
+      s.resumable = !!(s.transcript && s.cwdExists && s.origin !== 'desktop');
+      s.displayTitle = s.title || s.aiTitle || s.agentName || bestPrompt(s) || s.live?.name || '(no prompt recorded)';
+    }
+    list.sort((a, b) => (b.live ? 1 : 0) - (a.live ? 1 : 0) || b.lastActiveAt - a.lastActiveAt);
+
+    const projects = new Map();
+    for (const s of list) {
+      const k = s.cwd || '(no folder)';
+      let p = projects.get(k);
+      if (!p) {
+        p = { cwd: s.cwd, name: s.cwd ? folderName(s.cwd) : 'No folder', exists: s.cwdExists,
+          sessions: 0, live: 0, lastActiveAt: 0, costUSD: 0, origins: {}, activity: new Array(30).fill(0) };
+        projects.set(k, p);
+      }
+      p.sessions++;
+      if (s.live) p.live++;
+      p.lastActiveAt = Math.max(p.lastActiveAt, s.lastActiveAt);
+      p.costUSD += s.costUSD || 0;
+      p.origins[s.origin] = (p.origins[s.origin] || 0) + 1;
+      if (s.activeHours && s.activeHours.length) {
+        for (const h of s.activeHours) {
+          const age = Math.floor((now - h * 3600000) / DAY);
+          if (age >= 0 && age < 30) p.activity[29 - age] += 1;
+        }
+      } else {
+        const age = Math.floor((now - s.lastActiveAt) / DAY);
+        if (age >= 0 && age < 30) p.activity[29 - age] += 1;
+      }
+    }
+
+    this.byKey = new Map(list.map((s) => [s.key, s]));
+    this.state = {
+      sessions: list.map(light),
+      projects: [...projects.values()].sort((a, b) => b.live - a.live || b.lastActiveAt - a.lastActiveAt),
+      generatedAt: now,
+      sources,
+    };
+    return this.state;
+  }
+
+  get(key) { return this.byKey.get(key) || null; }
+}
+
+const TRIVIAL = /^(\/\S+|resume|continue|go|yes|no|ok|clear|exit|read\b.*\b(handoff|hand-off|claude\.md)\b.*)$/i;
+/** First prompt that says what the session was about; skips slash commands and "read handoff" boilerplate. */
+function bestPrompt(s) {
+  const pool = [s.firstPrompt, ...(s.promptLog || []).map((p) => p.text), s.lastPrompt].filter(Boolean);
+  return pool.find((p) => p.trim().length >= 12 && !TRIVIAL.test(p.trim())) || s.firstPrompt;
+}
+
+function base(o) {
+  return {
+    key: o.key, id: o.id, origin: o.origin || 'cli', configDir: o.configDir || null,
+    cwd: o.cwd || null, cwdConfidence: 'high',
+    title: o.title || null, aiTitle: null, agentName: null,
+    firstPrompt: o.firstPrompt || null, lastPrompt: o.lastPrompt || null,
+    prompts: o.prompts || 0, userTurns: 0,
+    startedAt: o.startedAt || 0, lastActiveAt: o.lastActiveAt || 0,
+    model: o.model || null, gitBranch: null, version: null,
+    tokens: null, costUSD: null, linesAdded: null, linesRemoved: null, filesTouched: [],
+    transcript: null, transcriptBytes: 0, inHistory: !!o.inHistory,
+    live: null, desktop: null, promptLog: o.promptLog || null,
+    activeHours: (o.promptLog || []).map((p) => Math.floor(p.ts / 3600000)),
+  };
+}
+
+function mergeTranscript(s, t) {
+  s.transcript = t.file;
+  s.transcriptBytes = t.bytes;
+  if (t.cwd) { s.cwd = t.cwd; s.cwdConfidence = 'high'; }
+  s.title = t.title || s.title;
+  s.aiTitle = t.aiTitle;
+  s.agentName = t.agentName;
+  s.firstPrompt = s.firstPrompt || t.firstPrompt;
+  s.lastPrompt = t.lastPrompt || s.lastPrompt;
+  s.userTurns = t.userTurns;
+  if (!s.prompts) s.prompts = t.userTurns;
+  if (t.startedAt && (!s.startedAt || t.startedAt < s.startedAt)) s.startedAt = t.startedAt;
+  s.lastActiveAt = Math.max(s.lastActiveAt, t.lastActiveAt);
+  s.model = t.model || s.model;
+  s.gitBranch = t.gitBranch;
+  s.version = t.version;
+  s.tokens = t.tokens;
+  s.costUSD = t.costUSD;
+  s.linesAdded = t.linesAdded;
+  s.linesRemoved = t.linesRemoved;
+  s.filesTouched = t.filesTouched;
+  s.activeHours = [...new Set([...(s.activeHours || []), ...(t.activeHours || [])])].sort((a, b) => a - b);
+  if (t.entrypoint) s.origin = originFromEntrypoint(t.entrypoint);
+}
+
+/** List payload: drop heavy fields. */
+function light(s) {
+  const { filesTouched, configDir, promptLog, ...rest } = s;
+  return { ...rest, transcript: !!s.transcript, filesTouchedCount: filesTouched.length };
+}

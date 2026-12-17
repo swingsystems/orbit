@@ -1,0 +1,72 @@
+export type Origin = 'cli' | 'ide' | 'desktop' | 'sdk' | 'cloud';
+
+export interface Live { pid: number; cwd: string | null; name: string | null; status: string; startedAt: number; updatedAt: number }
+export interface Tokens { input: number; output: number; cacheRead: number; cacheWrite: number }
+
+export interface Session {
+  key: string; id: string; origin: Origin;
+  cwd: string | null; cwdConfidence: 'high' | 'low'; cwdExists: boolean;
+  title: string | null; aiTitle: string | null; agentName: string | null; displayTitle: string;
+  firstPrompt: string | null; lastPrompt: string | null; prompts: number; userTurns: number;
+  startedAt: number; lastActiveAt: number;
+  model: string | null; gitBranch: string | null; version: string | null;
+  tokens: Tokens | null; costUSD: number | null; linesAdded: number | null; linesRemoved: number | null;
+  transcript: boolean; transcriptBytes: number; inHistory: boolean; resumable: boolean;
+  live: Live | null; desktop: { archived: boolean; folders: string[]; outputsDir: string | null } | null;
+  filesTouchedCount?: number;
+  activeHours?: number[];
+}
+
+export interface Project {
+  cwd: string | null; name: string; exists: boolean; sessions: number; live: number;
+  lastActiveAt: number; costUSD: number; origins: Record<string, number>; activity: number[];
+}
+
+export interface IndexData {
+  sessions: Session[]; projects: Project[]; generatedAt: number;
+  sources: { claudeDirs: string[]; desktop: string | null; counts: Record<string, unknown> };
+  terminal: { available: boolean; error: string | null; claude: boolean };
+  retention: { days: number; explicit: boolean; file: string };
+}
+
+export interface TEvent { kind: 'user' | 'assistant' | 'tool_use' | 'tool_result'; ts: number; text?: string; name?: string; input?: string; error?: boolean }
+export interface SessionDetail extends Session {
+  transcriptPath: string | null; events: TEvent[] | null; filesTouched: string[]; promptLog: { ts: number; text: string }[] | null;
+}
+export interface Handoff {
+  id: string; path: string; name: string; dir: string; kind: 'handoff' | 'plan';
+  title: string; excerpt: string; size: number; mtime: number; dateHint: string | null;
+  project: string | null; sessionKey: string | null; sessionsSince: number; latest: boolean;
+}
+export interface HandoffState {
+  configured: boolean; roots: string[]; candidates: string[]; items: Handoff[];
+  scannedAt: number; scanMs: number; truncated: boolean;
+}
+export interface TermInfo { id: string; title: string; cwd: string; exited: boolean; createdAt: number }
+
+async function req<T>(method: string, url: string, body?: unknown): Promise<T> {
+  const res = await fetch(url, {
+    method,
+    credentials: 'same-origin',
+    headers: body !== undefined ? { 'content-type': 'application/json', 'x-orbit': '1' } : method === 'GET' ? {} : { 'x-orbit': '1' },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error((data as { error?: string }).error || `${res.status} ${res.statusText}`);
+  return data as T;
+}
+
+export const api = {
+  index: () => req<IndexData>('GET', '/api/index'),
+  session: (key: string) => req<SessionDetail>('GET', `/api/session?key=${encodeURIComponent(key)}`),
+  terminals: () => req<TermInfo[]>('GET', '/api/terminals'),
+  openTerminal: (b: { mode: 'resume' | 'new' | 'shell' | 'handoff'; key?: string; cwd?: string | null; prompt?: string; id?: string }) => req<TermInfo>('POST', '/api/terminals', b),
+  closeTerminal: (id: string) => req('DELETE', `/api/terminals/${id}`),
+  reveal: (path: string) => req('POST', '/api/reveal', { path }),
+  revealHandoff: (id: string) => req('POST', '/api/reveal', { handoff: id }),
+  handoffs: () => req<HandoffState>('GET', '/api/handoffs'),
+  handoff: (id: string) => req<Handoff & { content: string }>('GET', `/api/handoff?id=${encodeURIComponent(id)}`),
+  setHandoffRoots: (roots: string[]) => req<HandoffState>('POST', '/api/handoffs/roots', { roots }),
+  rescanHandoffs: () => req<HandoffState>('POST', '/api/handoffs/rescan', {}),
+  setRetention: (days: number) => req<IndexData['retention'] & { backup: string }>('POST', '/api/retention', { days }),
+};

@@ -1,0 +1,146 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { eachLine, statSafe } from '../jsonl.js';
+import { cleanPrompt, contentText, truncate } from '../text.js';
+
+const FILE_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
+
+/** Map transcript `entrypoint` to a human origin label. */
+export function originFromEntrypoint(ep) {
+  const e = String(ep || '').toLowerCase();
+  if (e.includes('vscode') || e.includes('jetbrains') || e.includes('ide') || e.includes('cursor')) return 'ide';
+  if (e.includes('desktop')) return 'desktop';
+  if (e.includes('sdk') || e.includes('action')) return 'sdk';
+  if (e.includes('remote') || e.includes('web')) return 'cloud';
+  return 'cli';
+}
+
+/** List top-level session transcripts: <claudeDir>/projects/<encoded>/<id>.jsonl */
+export function listTranscriptFiles(projectsDir) {
+  const out = [];
+  let dirs = [];
+  try { dirs = fs.readdirSync(projectsDir, { withFileTypes: true }); } catch { return out; }
+  for (const d of dirs) {
+    if (!d.isDirectory()) continue;
+    const pdir = path.join(projectsDir, d.name);
+    let files = [];
+    try { files = fs.readdirSync(pdir); } catch { continue; }
+    for (const f of files) if (f.endsWith('.jsonl')) out.push({ file: path.join(pdir, f), encodedDir: d.name });
+  }
+  return out;
+}
+
+/** Best-effort decode of an encoded project dir. Lossy: '-' may have been '/', ' ', '_' or '.'. */
+export function decodeProjectDir(name) {
+  if (/^[A-Za-z]--/.test(name)) return name[0] + ':\\' + name.slice(3).replace(/-/g, '\\');
+  return name.replace(/-/g, '/');
+}
+
+/** Cheap summary of one transcript for list views. Cached by caller on mtime+size. */
+export async function summarizeTranscript(file) {
+  const st = statSafe(file);
+  const s = {
+    id: path.basename(file, '.jsonl'),
+    file,
+    bytes: st ? st.size : 0,
+    mtime: st ? st.mtimeMs : 0,
+    cwd: null, gitBranch: null, version: null, entrypoint: null,
+    title: null, aiTitle: null, agentName: null,
+    firstPrompt: null, lastPrompt: null,
+    startedAt: 0, lastActiveAt: 0,
+    model: null, messages: 0, userTurns: 0,
+    tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    costUSD: null, linesAdded: null, linesRemoved: null,
+    filesTouched: [],
+    activeHours: [],
+  };
+  const files = new Set();
+  const hours = new Set();
+  await eachLine(file, (r) => {
+    const ts = r.timestamp ? Date.parse(r.timestamp) : 0;
+    if (ts) {
+      if (!s.startedAt || ts < s.startedAt) s.startedAt = ts;
+      if (ts > s.lastActiveAt) s.lastActiveAt = ts;
+    }
+    switch (r.type) {
+      case 'custom-title': s.title = r.customTitle || s.title; return;
+      case 'ai-title': s.aiTitle = r.aiTitle || s.aiTitle; return;
+      case 'agent-name': s.agentName = r.agentName || s.agentName; return;
+      case 'last-prompt': { const p = cleanPrompt(r.lastPrompt); if (p) s.lastPrompt = p; return; }
+      case 'cost-state':
+        if (typeof r.totalCostUSD === 'number') s.costUSD = r.totalCostUSD;
+        if (typeof r.totalLinesAdded === 'number') s.linesAdded = r.totalLinesAdded;
+        if (typeof r.totalLinesRemoved === 'number') s.linesRemoved = r.totalLinesRemoved;
+        return;
+      case 'user':
+      case 'assistant':
+        break;
+      default:
+        return;
+    }
+    if (r.isSidechain) return;
+    if (!s.cwd && r.cwd) s.cwd = r.cwd;
+    if (r.gitBranch) s.gitBranch = r.gitBranch;
+    if (r.version) s.version = r.version;
+    if (!s.entrypoint && r.entrypoint) s.entrypoint = r.entrypoint;
+    if (!s.id && r.sessionId) s.id = r.sessionId;
+    s.messages++;
+    const m = r.message || {};
+    if (r.type === 'user' && !r.isMeta && !r.toolUseResult) {
+      const p = cleanPrompt(contentText(m.content));
+      if (p) {
+        s.userTurns++;
+        if (ts) hours.add(Math.floor(ts / 3600000));
+        if (!s.firstPrompt) s.firstPrompt = p;
+        s.lastPrompt = p;
+      }
+    }
+    if (r.type === 'assistant') {
+      if (m.model && m.model !== '<synthetic>') s.model = m.model;
+      const u = m.usage;
+      if (u) {
+        s.tokens.input += u.input_tokens || 0;
+        s.tokens.output += u.output_tokens || 0;
+        s.tokens.cacheRead += u.cache_read_input_tokens || 0;
+        s.tokens.cacheWrite += u.cache_creation_input_tokens || 0;
+      }
+      if (Array.isArray(m.content)) {
+        for (const b of m.content) {
+          if (b && b.type === 'tool_use' && FILE_TOOLS.has(b.name)) {
+            const fp = b.input && (b.input.file_path || b.input.notebook_path);
+            if (typeof fp === 'string') files.add(fp);
+          }
+        }
+      }
+    }
+  });
+  s.filesTouched = [...files].slice(0, 200);
+  s.activeHours = [...hours].sort((a, b) => a - b).slice(-2000);
+  return s;
+}
+
+/** Full, display-ready event list for the transcript viewer. */
+export async function loadTranscriptEvents(file, { maxEvents = 3000 } = {}) {
+  const events = [];
+  await eachLine(file, (r) => {
+    if (events.length >= maxEvents) return false;
+    if ((r.type !== 'user' && r.type !== 'assistant') || r.isSidechain) return;
+    const ts = r.timestamp ? Date.parse(r.timestamp) : 0;
+    const m = r.message || {};
+    const blocks = typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : Array.isArray(m.content) ? m.content : [];
+    for (const b of blocks) {
+      if (!b) continue;
+      if (b.type === 'text') {
+        const text = r.type === 'user' ? cleanPrompt(b.text) : b.text;
+        if (!text || r.isMeta) continue;
+        events.push({ kind: r.type, ts, text: truncate(text, 20000) });
+      } else if (b.type === 'tool_use') {
+        events.push({ kind: 'tool_use', ts, name: b.name, input: truncate(JSON.stringify(b.input ?? {}, null, 2), 4000) });
+      } else if (b.type === 'tool_result') {
+        const c = typeof b.content === 'string' ? b.content : contentText(b.content);
+        events.push({ kind: 'tool_result', ts, error: !!b.is_error, text: truncate(c || '', 4000) });
+      }
+    }
+  });
+  return events;
+}
