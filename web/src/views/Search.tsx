@@ -19,7 +19,7 @@ const SCOPES: { id: Scope; label: string; kinds: HitKind[] }[] = [
 const RANGES: { id: Range; label: string }[] = [
   { id: 0, label: 'Any time' }, { id: 90, label: '90 days' }, { id: 30, label: '30 days' }, { id: 7, label: '7 days' },
 ];
-const KIND_LABEL: Record<HitKind, string> = { title: 'Title', prompt: 'You', reply: 'Claude', handoff: 'Handoff', plan: 'Plan' };
+const KIND_LABEL: Record<HitKind, string> = { title: 'Title', summary: 'Summary', prompt: 'You', reply: 'Claude', handoff: 'Handoff', plan: 'Plan' };
 const DAY = 86400000;
 
 /** Full-text search over every prompt, Claude reply, handoff note and plan. */

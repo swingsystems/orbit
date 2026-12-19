@@ -56,7 +56,7 @@ function defaultShell() {
 }
 
 /** On Windows, .cmd/.bat shims must run through cmd.exe. Args are passed as an array, never a string. */
-function spawnSpec(file, args) {
+export function spawnSpec(file, args) {
   if (process.platform === 'win32' && /\.(cmd|bat)$/i.test(file)) {
     return { file: process.env.ComSpec || 'cmd.exe', args: ['/d', '/s', '/c', file, ...args] };
   }
@@ -136,6 +136,11 @@ const SESSION_VARS = /^(CLAUDECODE|CLAUDE_PID|CLAUDE_EFFORT|CLAUDE_CODE_(ENTRYPO
 export function cleanEnv(src = process.env) {
   const env = {};
   for (const [k, v] of Object.entries(src)) if (!SESSION_VARS.test(k) && v !== undefined) env[k] = v;
+  // --demo points Orbit's readers at fake data; the claude it launches must still use the real config (login).
+  if ('ORBIT_USER_CLAUDE_CONFIG_DIR' in src) {
+    if (src.ORBIT_USER_CLAUDE_CONFIG_DIR) env.CLAUDE_CONFIG_DIR = src.ORBIT_USER_CLAUDE_CONFIG_DIR; else delete env.CLAUDE_CONFIG_DIR;
+    for (const k of ['ORBIT_USER_CLAUDE_CONFIG_DIR', 'ORBIT_HOME', 'ORBIT_DESKTOP_DIR', 'ORBIT_DISPLAY_HOME']) delete env[k];
+  }
   return env;
 }
 

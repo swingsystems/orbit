@@ -27,7 +27,8 @@ export function Spark({ activity, live, h = 26 }: { activity: number[]; live?: n
 
 /** Hover card content shared by every ⓘ on a session. */
 export function SessionTip({ s }: { s: Session }) {
-  const { home } = useOrbit();
+  const { home, data } = useOrbit();
+  const headline = (x: Session) => data.headlines?.[x.key];
   return (
     <>
       <h4>{s.displayTitle.length > 140 ? s.displayTitle.slice(0, 140) + '…' : s.displayTitle}</h4>
@@ -42,6 +43,7 @@ export function SessionTip({ s }: { s: Session }) {
         {s.costUSD != null && <><dt>Cost</dt><dd>{usd(s.costUSD)}</dd></>}
         <dt>Resume</dt><dd>{s.resumable ? 'Yes' : s.origin === 'desktop' ? 'In Desktop app' : 'Transcript deleted'}</dd>
       </dl>
+      {headline(s) && <p className="tiphl">✦ {headline(s)}</p>}
       {s.firstPrompt && <p className="tipq">“{s.firstPrompt.slice(0, 240)}{s.firstPrompt.length > 240 ? '…' : ''}”</p>}
     </>
   );
@@ -63,7 +65,8 @@ export function SessionCard({ s, variant = 'normal' }: { s: Session; variant?: '
       </header>
       <Clip as="h3" className="scard-title" text={s.displayTitle} lines={2} />
       <Clip className="scard-folder mono" text={folder} />
-      {s.lastPrompt && s.lastPrompt !== s.displayTitle && <Clip className="scard-last" text={`Last: ${s.lastPrompt}`} lines={variant === 'live' ? 2 : 1} />}
+      {o.data.headlines?.[s.key] ? <Clip className="scard-last scard-hl" text={`✦ ${o.data.headlines[s.key]}`} lines={variant === 'live' ? 2 : 1} />
+        : s.lastPrompt && s.lastPrompt !== s.displayTitle && <Clip className="scard-last" text={`Last: ${s.lastPrompt}`} lines={variant === 'live' ? 2 : 1} />}
       <footer onClick={(e) => e.stopPropagation()}>
         {s.resumable && !s.live && <button className="primary small" disabled={!o.canTerm} onClick={() => o.resume(s)}>Resume</button>}
         {s.live && s.cwdExists && <button className="small" disabled={!o.canTerm} onClick={() => o.shellHere(s.cwd)}>Shell in folder</button>}

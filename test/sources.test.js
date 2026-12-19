@@ -87,6 +87,13 @@ describe('safety', () => {
     expect(cleanPrompt('<system-reminder>x</system-reminder>')).toBeNull();
     expect(cleanPrompt('<command-name>/review</command-name><command-args>pr 3</command-args>')).toBe('/review pr 3');
   });
+  it('cleanEnv gives launched claude the real config dir in demo mode', () => {
+    expect(cleanEnv({ CLAUDE_CONFIG_DIR: '/demo/.claude', ORBIT_USER_CLAUDE_CONFIG_DIR: '/real' }).CLAUDE_CONFIG_DIR).toBe('/real');
+    const e = cleanEnv({ CLAUDE_CONFIG_DIR: '/demo/.claude', ORBIT_USER_CLAUDE_CONFIG_DIR: '', ORBIT_HOME: '/demo/.orbit' });
+    expect(e.CLAUDE_CONFIG_DIR).toBeUndefined();
+    expect(e.ORBIT_HOME).toBeUndefined();
+  });
+
   it('cleanEnv strips parent Claude session markers but keeps user config', () => {
     const e = cleanEnv({ CLAUDE_CODE_CHILD_SESSION: '1', CLAUDECODE: '1', CLAUDE_CODE_MESSAGING_TOKEN: 't', CLAUDE_CONFIG_DIR: '/c', ANTHROPIC_API_KEY: 'k', PATH: '/bin' });
     expect(Object.keys(e).sort()).toEqual(['ANTHROPIC_API_KEY', 'CLAUDE_CONFIG_DIR', 'PATH']);

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, type Handoff, type HandoffState, type IndexData, type Project, type Session, type TermInfo } from './api';
+import { api, type Handoff, type HandoffState, type IndexData, type Project, type Session, type SummaryStatus, type TermInfo } from './api';
+import { SummariesPanel, Sparkle } from './components/Summaries';
 import { OrbitCtx, sameTab, type Orbit, type Page, type Tab } from './ctx';
 import { Board } from './views/Board';
 import { Workspace } from './views/Workspace';
@@ -30,6 +31,15 @@ export default function App() {
   const [handoffFocus, setHandoffFocus] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [sessionFind, setSessionFind] = useState<Record<string, string>>({});
+  const [summaries, setSummaries] = useState<SummaryStatus | null>(null);
+  const [sumPanel, setSumPanel] = useState<{ then?: () => void } | null>(null);
+  const refreshSummaries = useCallback(async () => { try { setSummaries(await api.summaries()); } catch {} }, []);
+  const sumBusy = !!summaries?.pending.length;
+  useEffect(() => {
+    refreshSummaries();
+    const id = setInterval(() => { if (document.visibilityState === 'visible') refreshSummaries(); }, sumBusy ? 2000 : 30000);
+    return () => clearInterval(id);
+  }, [refreshSummaries, sumBusy]);
 
   useEffect(() => { document.documentElement.dataset.theme = theme; lsSet('orbit.theme', theme); }, [theme]);
   useEffect(() => { lsSet('orbit.page', page); }, [page]);
@@ -158,6 +168,12 @@ export default function App() {
     handoffs, setHandoffs, handoffFocus,
     openHandoff: (h: Handoff | string) => { setHandoffFocus(typeof h === 'string' ? h : h.id); setPage('handoffs'); },
     continueHandoff: (h: Handoff) => openTerm({ mode: 'handoff', id: h.id }),
+    summaries, refreshSummaries,
+    summarize: (keys) => {
+      const go = () => api.summarize({ keys }).then(setSummaries).catch((e) => flash(e.message));
+      if (summaries?.enabled) go(); else setSumPanel({ then: go });
+    },
+    openSummaries: () => setSumPanel({}),
     handoffsFor: (cwd) => (cwd && handoffs ? handoffs.items.filter((h) => h.kind === 'handoff' && h.project === cwd) : []),
   };
 
@@ -182,6 +198,10 @@ export default function App() {
             {data.demo && <span className="demochip" title="Orbit is showing generated sample data, not your sessions">Demo data</span>}
             <button className={`livechip ${live.length ? 'on' : ''}`} onClick={() => setPage('board')} title="Sessions running now">
               <span className={`dot ${live.length ? 'busy' : 'ended'}`} /> {live.length} live{waiting ? <b> · {waiting} waiting</b> : null}
+            </button>
+            <button className={`iconbtn sumbtn ${sumBusy ? 'busy' : ''}`} onClick={() => setSumPanel({})}
+              title={sumBusy ? `Summarizing · ${summaries!.batch.done} of ${summaries!.batch.total} done` : 'Session summaries'} aria-label="Session summaries">
+              <Sparkle size={16} />{sumBusy && <i className="sumbtn-n">{summaries!.pending.length}</i>}
             </button>
             <button className={`iconbtn ${notify ? 'on' : ''}`} onClick={toggleNotify} title={notify ? 'Notifications on' : 'Notify me when a session is waiting'} aria-pressed={notify}>
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9" /><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" /></svg>
@@ -210,6 +230,7 @@ export default function App() {
           onAction={(a) => (a === 'shell' ? ctx.shellHere(null) : setPage(a))}
           onSeeAll={(q) => { setTreeFilter(q); setPage('workspace'); }} />
 
+        {sumPanel && <SummariesPanel onClose={() => setSumPanel(null)} then={sumPanel.then} />}
         {toast && <div className="toast" role="status">{toast}</div>}
       </div>
     </OrbitCtx.Provider>

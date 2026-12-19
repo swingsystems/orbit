@@ -4,7 +4,7 @@ import { readHandoffContent } from './sources/handoffs.js';
 
 const STALE_MS = 15000;
 const DAY = 86400000;
-const WEIGHT = { title: 4, prompt: 3, handoff: 3, plan: 2, reply: 1 };
+const WEIGHT = { title: 4, summary: 3, prompt: 3, handoff: 3, plan: 2, reply: 1 };
 const MAX_GROUPS = 150;
 const HITS_PER_GROUP = 3;
 
@@ -45,9 +45,10 @@ export function snippet(text, lc, terms) {
  * their size or mtime changes.
  */
 export class SearchIndex {
-  constructor(indexer, handoffs) {
+  constructor(indexer, handoffs, summaries = null) {
     this.indexer = indexer;
     this.handoffs = handoffs;
+    this.summaries = summaries;
     this.files = new Map(); // transcript path -> { mtime, size, entries }
     this.notes = new Map(); // handoff path -> { mtime, text }
     this.docs = [];
@@ -77,6 +78,8 @@ export class SearchIndex {
       const base = { key: s.key, cwd: s.cwd || null };
       const title = s.title || s.aiTitle || s.agentName;
       if (title) docs.push({ ...base, kind: 'title', ts: s.lastActiveAt || 0, text: title });
+      const sum = this.summaries?.items[s.key];
+      if (sum) docs.push({ ...base, kind: 'summary', ts: s.lastActiveAt || 0, text: [sum.headline, sum.summary, ...sum.done, ...sum.decisions, ...sum.open].join('\n') });
       if (s.transcript) {
         seen.add(s.transcript);
         const st = fs.statSync(s.transcript, { throwIfNoEntry: false });

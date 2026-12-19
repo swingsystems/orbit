@@ -11,7 +11,7 @@ npx orbit-cc            # your sessions
 npx orbit-cc --demo     # try it on sample data first
 ```
 
-Requires Node 20+. Works on macOS, Windows and Linux. Nothing leaves your computer.
+Requires Node 20+. Works on macOS, Windows and Linux. Nothing leaves your computer unless you turn on AI summaries.
 
 ---
 
@@ -51,6 +51,13 @@ Full-text search across every prompt you wrote, every Claude reply, session titl
 ![Search: results grouped by session, with highlighted snippets](docs/screenshots/search.jpg)
 
 Tool output is left out on purpose: it is most of the bytes and almost none of the meaning. Search runs in memory with no database to install; on a heavy user's machine (300+ sessions) it indexes in about a second and answers in a few milliseconds.
+
+### Summaries
+Optional. Claude reads a session and writes what it was about, what got done, what was decided and what's still open. It sits at the top of the session, its headline shows on session cards, and it is searchable. Summarize one session, or every session that lacks one, from the ✦ button.
+
+![A session with its summary: done, decided, left open](docs/screenshots/summary.jpg)
+
+Summaries are **off until you turn them on**, because the session's prompts and Claude's replies (no tool output, at most ~15k tokens) go to Anthropic. They run through your own `claude` command with your login and plan, with Haiku by default (Sonnet optional), no tools, no MCP servers, no hooks and no saved session. A typical session costs well under a cent with Haiku. Summaries are stored in `~/.orbit/summaries.json` and marked *Outdated* when the session continues.
 
 ### Handoffs
 Finds your handoff notes (`session_handoff.md`, `HANDOFF.md`, `SESSION-HANDOFF-2026-10-01.md`, `session notes.txt` …) and Claude plans, links each one to its project and the session that wrote it, and warns you when newer sessions may have made it stale. **Continue from this handoff** starts Claude in the right folder, reading the note.
@@ -124,7 +131,7 @@ npm run demo
 - [x] Built-in terminal: resume, new session, shell
 - [x] Handoff library
 - [x] Full-text search across every prompt, conversation and handoff
-- [ ] Opt-in AI summaries per session (runs through your own `claude`)
+- [x] Opt-in AI summaries per session (runs through your own `claude`)
 - [ ] Transcript archive so nothing is lost to cleanup
 - [ ] Remote machines and cloud sessions
 

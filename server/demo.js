@@ -9,6 +9,31 @@ import crypto from 'node:crypto';
  */
 const HOUR = 3600000, DAY = 24 * HOUR;
 
+// Pre-written summaries so the demo shows them without calling Claude.
+const SUMMARIES = {
+  'Orders endpoint latency': {
+    headline: 'Cut /v2/orders p95 from 900 ms to 140 ms with a covering index and batched lookups',
+    summary: 'Profiled the orders endpoint and found an N+1 query on line items plus a sequential scan on orders.created_at. Added a covering index and batched the item lookups; p95 dropped to about 140 ms on the staging dataset.',
+    done: ['Added covering index orders(tenant_id, created_at) INCLUDE (status, total)', 'Replaced per-order item queries with one batched query', 'Added a latency regression test with a 250 ms budget'],
+    decisions: ['Kept pagination keyset-based instead of OFFSET'],
+    open: ['Run the index migration on production during the low-traffic window', 'Check whether the CSV export endpoint has the same N+1'],
+  },
+  'Webhook retry tests': {
+    headline: 'Integration tests for the webhook retry queue, including backoff and dead-lettering',
+    summary: 'Wrote integration tests for the retry queue against a local Redis. Covered exponential backoff, the 5-attempt cap and dead-lettering; found and fixed an off-by-one that allowed a sixth attempt.',
+    done: ['12 integration tests in test/webhooks/retry.test.ts', 'Fixed attempt counter off-by-one in src/webhooks/queue.ts', 'Fake clock helper for deterministic backoff timing'],
+    decisions: ['Tests use a real Redis container, not a mock'],
+    open: ['CI needs a Redis service added to the workflow'],
+  },
+  'DST double counting': {
+    headline: 'Fixed nightly job double-counting events after the DST change',
+    summary: 'The nightly aggregation used local midnight boundaries, so the 25-hour day after the DST change overlapped the next window. Switched windows to UTC and added a guard that refuses overlapping ranges.',
+    done: ['Aggregation windows now computed in UTC', 'Overlap guard in jobs/nightly.py', 'Re-ran Nov 2–4 and corrected 18,204 duplicate rows'],
+    decisions: ['Report dates stay in the tenant time zone; only the windows moved to UTC'],
+    open: [],
+  },
+};
+
 const PROJECTS = [
   { dir: 'acme-api', branch: 'feat/rate-limits', sessions: [
     ['Add per-tenant rate limiting to the public API', 'Rate limits for tenants', 0.02, 41, 6.84, true],
@@ -84,6 +109,7 @@ export function makeDemo() {
   const desktop = path.join(home, '.config', 'Claude');
   const orbitHome = path.join(home, '.orbit');
   const now = Date.now();
+  const summaries = {};
   const w = (p, data) => { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, data); };
   const jl = (rows) => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
   const uuid = () => crypto.randomUUID();
@@ -116,7 +142,12 @@ export function makeDemo() {
       }
       rows.push({ type: 'cost-state', sessionId: id, totalCostUSD: cost, totalLinesAdded: turns * 9, totalLinesRemoved: turns * 3 });
       const enc = cwd.replace(/[^A-Za-z0-9]/g, '-');
-      w(path.join(claude, 'projects', enc, `${id}.jsonl`), jl(rows));
+      const tfile = path.join(claude, 'projects', enc, `${id}.jsonl`);
+      w(tfile, jl(rows));
+      if (SUMMARIES[title]) {
+        const st = fs.statSync(tfile);
+        summaries[id] = { ...SUMMARIES[title], model: 'haiku', at: end + HOUR, sig: `t:${st.size}:${Math.floor(st.mtimeMs)}`, costUSD: 0.004, partial: false };
+      }
       if (live) {
         const pid = live === 'idle' ? process.ppid : process.pid;
         w(path.join(claude, 'sessions', `${pid}.json`), JSON.stringify({
@@ -147,6 +178,7 @@ export function makeDemo() {
     fs.utimesSync(f, t, t);
   }
   w(path.join(orbitHome, 'config.json'), JSON.stringify({ handoffRoots: [path.join(home, 'Projects')] }));
+  w(path.join(orbitHome, 'summaries.json'), JSON.stringify({ v: 1, items: summaries }));
 
   return { root, home, claude, desktop, orbitHome };
 }

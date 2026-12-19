@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react';
-import type { Handoff, HandoffState, IndexData, Project, Session, TermInfo } from './api';
+import type { Handoff, HandoffState, IndexData, Project, Session, SummaryStatus, TermInfo } from './api';
 
 export type Page = 'board' | 'workspace' | 'timeline' | 'search' | 'handoffs';
 export type Tab = { type: 'session'; key: string } | { type: 'term'; id: string } | { type: 'project'; cwd: string };
@@ -35,6 +35,10 @@ export interface Orbit {
   handoffFocus: string | null;
   continueHandoff: (h: Handoff) => void;
   handoffsFor: (cwd: string | null | undefined) => Handoff[];
+  summaries: SummaryStatus | null;
+  refreshSummaries: (now?: boolean) => Promise<void>;
+  summarize: (keys: string[]) => void; // asks for consent first if summaries are off
+  openSummaries: () => void;
 }
 
 export const OrbitCtx = createContext<Orbit | null>(null);

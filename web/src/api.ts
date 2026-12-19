@@ -29,12 +29,13 @@ export interface IndexData {
   retention: { days: number; explicit: boolean; file: string };
   compat?: { testedUpTo: string; newest: string | null; ok: boolean; notes: string[] };
   demo?: boolean;
+  headlines?: Record<string, string>;
   home?: string;
 }
 
 export interface TEvent { kind: 'user' | 'assistant' | 'tool_use' | 'tool_result'; ts: number; text?: string; name?: string; input?: string; error?: boolean }
 export interface SessionDetail extends Session {
-  transcriptPath: string | null; events: TEvent[] | null; filesTouched: string[]; promptLog: { ts: number; text: string }[] | null;
+  transcriptPath: string | null; events: TEvent[] | null; summary: Summary | null; filesTouched: string[]; promptLog: { ts: number; text: string }[] | null;
 }
 export interface Handoff {
   id: string; path: string; name: string; dir: string; kind: 'handoff' | 'plan';
@@ -45,7 +46,17 @@ export interface HandoffState {
   configured: boolean; roots: string[]; candidates: string[]; items: Handoff[];
   scannedAt: number; scanMs: number; truncated: boolean;
 }
-export type HitKind = 'title' | 'prompt' | 'reply' | 'handoff' | 'plan';
+export type HitKind = 'title' | 'summary' | 'prompt' | 'reply' | 'handoff' | 'plan';
+export interface Summary {
+  headline: string; summary: string; done: string[]; decisions: string[]; open: string[];
+  model: string; at: number; costUSD: number; partial: boolean; stale: boolean;
+}
+export type SumModel = 'haiku' | 'sonnet';
+export interface SummaryStatus {
+  enabled: boolean; model: SumModel; available: boolean; queued: number; pending: string[]; running: string[];
+  batch: { total: number; done: number; failed: number; costUSD: number }; errors: Record<string, string>;
+  count: number; missing?: number; estTokens?: number;
+}
 export interface SearchGroup {
   type: 'session' | 'note'; key: string | null; hid: string | null; cwd: string | null;
   count: number; score: number; lastTs: number; hits: { kind: HitKind; ts: number; text: string }[];
@@ -84,5 +95,9 @@ export const api = {
     if (p.since) u.set('since', String(p.since));
     return req<SearchResult>('GET', `/api/search?${u}`);
   },
+  summaries: () => req<SummaryStatus>('GET', '/api/summaries'),
+  summarySettings: (b: { enabled?: boolean; model?: SumModel }) => req<{ enabled: boolean; model: SumModel }>('POST', '/api/summaries/settings', b),
+  summarize: (b: { keys?: string[]; all?: boolean }) => req<SummaryStatus & { added: number }>('POST', '/api/summaries/run', b),
+  cancelSummaries: () => req<SummaryStatus>('POST', '/api/summaries/cancel', {}),
   setRetention: (days: number) => req<IndexData['retention'] & { backup: string }>('POST', '/api/retention', { days }),
 };

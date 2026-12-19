@@ -27,6 +27,7 @@ Orbit assumes the person sitting at the computer is trusted, and that **web page
 | Leaked sign-in link | The link token is single-use, swapped for a cookie, and rotated. The link is stored in `~/.orbit/link` (mode 0600) |
 | Script injection via transcripts or handoff files | Markdown is sanitized with DOMPurify (no images, iframes, forms, styles); strict Content-Security-Policy; `Referrer-Policy: no-referrer` |
 | Command injection through session ids or paths | Processes are spawned with argument arrays, never shell strings. Resume only accepts ids from Orbit's index; shells open only in folders Orbit already knows; handoff files are opened by scanner id, never by user-supplied path |
+| Prompt injection via a transcript during summaries | Summaries are off until you turn them on. They run your own `claude -p` with no tools (`--tools=`), no MCP servers, no settings or hooks, no saved session, from `~/.orbit/claude-run`, with a spending cap per call. The transcript is fenced as data, and the reply is parsed as JSON and shown as plain text, so a hostile transcript can at worst produce a misleading summary |
 | Orbit corrupting Claude Code config | Orbit is read-only over `~/.claude` except one opt-in action (retention), which backs up `settings.json`, writes atomically and validates |
 
 Sign-in sessions are stored as SHA-256 hashes in `~/.orbit/sessions.json` (0600) and expire after 30 days.

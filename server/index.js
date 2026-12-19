@@ -13,6 +13,7 @@ import { TermManager, ptyAvailable, ptyLoadError, which } from './pty.js';
 import { loadTranscriptEvents } from './sources/transcripts.js';
 import { HandoffIndex } from './handoffIndex.js';
 import { SearchIndex } from './search.js';
+import { Summarizer } from './summarize.js';
 import { readHandoffContent } from './sources/handoffs.js';
 import { claudeDirs } from './config.js';
 
@@ -27,7 +28,9 @@ export async function startServer({ port = 4777, openBrowser = true } = {}) {
   await indexer.refresh();
   const handoffs = new HandoffIndex(indexer);
   handoffs.scan();
-  const search = new SearchIndex(indexer, handoffs);
+  const summaries = new Summarizer(indexer);
+  const search = new SearchIndex(indexer, handoffs, summaries);
+  summaries.onChange = () => { search.builtAt = 0; };
   search.refresh();
 
   const app = Fastify({ logger: false, bodyLimit: 1024 * 1024 });
@@ -66,6 +69,7 @@ export async function startServer({ port = 4777, openBrowser = true } = {}) {
     terminal: { available: ptyAvailable(), error: ptyLoadError(), claude: !!which('claude') },
     retention: readRetention(),
     demo: !!process.env.ORBIT_DEMO,
+    headlines: summaries.headlines(),
     home: process.env.ORBIT_DISPLAY_HOME || os.homedir(),
   }));
 
@@ -74,11 +78,11 @@ export async function startServer({ port = 4777, openBrowser = true } = {}) {
     if (!s) return reply.code(404).send({ error: 'Session not found' });
     const events = s.transcript ? await loadTranscriptEvents(s.transcript) : null;
     const { configDir, ...rest } = s;
-    return { ...rest, transcript: !!s.transcript, transcriptPath: s.transcript, events };
+    return { ...rest, transcript: !!s.transcript, transcriptPath: s.transcript, events, summary: summaries.get(s) };
   });
 
   // ---- search ---------------------------------------------------------------
-  const KINDS = new Set(['title', 'prompt', 'reply', 'handoff', 'plan']);
+  const KINDS = new Set(['title', 'summary', 'prompt', 'reply', 'handoff', 'plan']);
   app.get('/api/search', async (req) => {
     await search.ensure();
     const q = String(req.query.q || '').slice(0, 500);
@@ -87,6 +91,19 @@ export async function startServer({ port = 4777, openBrowser = true } = {}) {
     const cwd = req.query.cwd ? String(req.query.cwd) : null;
     return search.search({ q, kinds, cwd, since });
   });
+
+  // ---- summaries --------------------------------------------------------------
+  app.get('/api/summaries', async () => {
+    const c = summaries.candidates();
+    return { ...summaries.status(), missing: c.keys.length, estTokens: c.estTokens };
+  });
+  app.post('/api/summaries/settings', async (req) => summaries.configure(req.body || {}));
+  app.post('/api/summaries/run', async (req, reply) => {
+    const b = req.body || {};
+    const keys = b.all ? summaries.candidates().keys : Array.isArray(b.keys) ? b.keys.map(String).slice(0, 1000) : [];
+    try { return { added: summaries.enqueue(keys), ...summaries.status() }; } catch (e) { return reply.code(400).send({ error: e.message }); }
+  });
+  app.post('/api/summaries/cancel', async () => { summaries.cancel(); return summaries.status(); });
 
   // ---- handoffs ------------------------------------------------------------
   app.get('/api/handoffs', async () => handoffs.state());
