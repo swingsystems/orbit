@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, type Handoff, type HandoffState, type IndexData, type Project, type Session, type SummaryStatus, type TermInfo } from './api';
 import { SummariesPanel, Sparkle } from './components/Summaries';
+import { AccountChip } from './components/AccountChip';
 import { OrbitCtx, sameTab, type Orbit, type Page, type Tab } from './ctx';
 import { Board } from './views/Board';
 import { Workspace } from './views/Workspace';
@@ -195,6 +196,7 @@ export default function App() {
             <span>Search sessions, folders, prompts</span><kbd>⌘K</kbd>
           </button>
           <div className="top-right">
+            {data.account && <AccountChip a={data.account} />}
             {data.demo && <span className="demochip" title="Orbit is showing generated sample data, not your sessions">Demo data</span>}
             <button className={`livechip ${live.length ? 'on' : ''}`} onClick={() => setPage('board')} title="Sessions running now">
               <span className={`dot ${live.length ? 'busy' : 'ended'}`} /> {live.length} live{waiting ? <b> · {waiting} waiting</b> : null}

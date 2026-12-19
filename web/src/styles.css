@@ -476,3 +476,21 @@ button.linkish { border: none; background: none; padding: 2px 0; color: var(--bl
 .sum-progress .bar { height: 6px; border-radius: 99px; background: var(--s3); overflow: hidden; }
 .sum-progress .bar i { display: block; height: 100%; background: var(--violet); transition: width .4s; }
 @media (max-width: 560px) { .modelpick, .sum-stats { grid-template-columns: 1fr; } .sum-body { padding-left: 14px; } }
+
+/* ---- account ------------------------------------------------------------ */
+.acct { position: relative; }
+.acct-chip { display: inline-flex; align-items: center; gap: 7px; padding: 3px 9px 3px 3px; border-radius: 99px; background: var(--s1); border-color: var(--line2); font-size: 12.5px; }
+.acct-chip.on { border-color: var(--violet); }
+.acct-av { width: 22px; height: 22px; border-radius: 50%; display: inline-grid; place-items: center; font: 700 11px/1 var(--display); color: #fff;
+  background: conic-gradient(from 200deg, var(--violet), var(--amber), var(--teal), var(--violet)); flex: none; }
+.acct-av.big { width: 38px; height: 38px; font-size: 16px; }
+.acct-name { max-width: 120px; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
+.acct-plan { font: 600 10.5px/17px var(--mono); padding: 0 7px; border-radius: 99px; color: var(--violet); background: color-mix(in srgb, var(--violet) 14%, transparent); white-space: nowrap; }
+.acct-card { position: absolute; right: 0; top: calc(100% + 8px); z-index: 70; width: 300px; padding: 14px 16px; border-radius: 12px; background: var(--s2); border: 1px solid var(--line2); box-shadow: var(--shadow); font-size: 13px; }
+.acct-head { display: flex; gap: 11px; align-items: center; margin-bottom: 10px; }
+.acct-head div { display: flex; flex-direction: column; min-width: 0; }
+.acct-head .mono { overflow: hidden; text-overflow: ellipsis; }
+.acct-card .faint[title] { cursor: help; }
+.acct-link { display: inline-block; margin-top: 10px; color: var(--amber); font-size: 12.5px; text-decoration: none; }
+.acct-link:hover { text-decoration: underline; }
+@media (max-width: 900px) { .acct-name { display: none; } }

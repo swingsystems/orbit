@@ -159,6 +159,12 @@ export function makeDemo() {
   }
   history.sort((a, b) => a.timestamp - b.timestamp);
   w(path.join(claude, 'history.jsonl'), jl(history));
+  // Fake account profile (Claude Code keeps it in .claude.json next to the config dir).
+  w(path.join(claude, '.claude.json'), JSON.stringify({ oauthAccount: {
+    displayName: 'Alex', emailAddress: 'alex@example.com', organizationName: 'Example Co',
+    organizationType: 'claude_max', organizationRateLimitTier: 'default_claude_max_5x', billingType: 'stripe_subscription',
+    subscriptionCreatedAt: new Date(now - 200 * DAY).toISOString(), hasExtraUsageEnabled: false,
+  } }));
   w(path.join(claude, 'settings.json'), JSON.stringify({ cleanupPeriodDays: 365 }, null, 2));
   w(path.join(claude, 'plans', 'calm-orbiting-heron.md'), '# Plan: per-tenant rate limits\n\n## Context\nSupport wants limits per tenant, aligned with billing plans.\n\n## Steps\n1. Token bucket in Redis\n2. Middleware + headers\n3. Load test\n');
 

@@ -16,6 +16,7 @@ import { SearchIndex } from './search.js';
 import { Summarizer } from './summarize.js';
 import { readHandoffContent } from './sources/handoffs.js';
 import { claudeDirs } from './config.js';
+import { readAccount } from './sources/account.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const webDir = path.join(here, '..', 'dist', 'web');
@@ -70,6 +71,7 @@ export async function startServer({ port = 4777, openBrowser = true } = {}) {
     retention: readRetention(),
     demo: !!process.env.ORBIT_DEMO,
     headlines: summaries.headlines(),
+    account: claudeDirs()[0] ? readAccount(claudeDirs()[0]) : null,
     home: process.env.ORBIT_DISPLAY_HOME || os.homedir(),
   }));
 

@@ -22,6 +22,11 @@ export interface Project {
   lastActiveAt: number; costUSD: number; origins: Record<string, number>; activity: number[];
 }
 
+export interface Account {
+  kind: 'claude' | 'apikey'; name: string | null; email: string | null; org?: string | null; plan: string | null;
+  role?: string | null; billing?: string | null; extraUsage?: boolean; subscribedAt?: string | null;
+  renewsAt?: number | null; trialEndsAt?: string | null;
+}
 export interface IndexData {
   sessions: Session[]; projects: Project[]; generatedAt: number;
   sources: { claudeDirs: string[]; desktop: string | null; counts: Record<string, unknown> };
@@ -30,6 +35,7 @@ export interface IndexData {
   compat?: { testedUpTo: string; newest: string | null; ok: boolean; notes: string[] };
   demo?: boolean;
   headlines?: Record<string, string>;
+  account?: Account | null;
   home?: string;
 }
 
