@@ -1,7 +1,7 @@
 import { createContext, useContext } from 'react';
 import type { Handoff, HandoffState, IndexData, Project, Session, SummaryStatus, TermInfo } from './api';
 
-export type Page = 'board' | 'workspace' | 'timeline' | 'search' | 'handoffs';
+export type Page = 'board' | 'workspace' | 'timeline' | 'search' | 'handoffs' | 'toolkit';
 export type Tab = { type: 'session'; key: string } | { type: 'term'; id: string } | { type: 'project'; cwd: string };
 
 export interface Orbit {

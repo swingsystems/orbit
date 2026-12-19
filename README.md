@@ -64,12 +64,20 @@ Finds your handoff notes (`session_handoff.md`, `HANDOFF.md`, `SESSION-HANDOFF-2
 
 ![Handoffs: notes grouped by project with freshness badges](docs/screenshots/handoffs.jpg)
 
+### Toolkit
+Everything Claude Code can use on this computer, in one place: **claude.ai connectors** (Gmail, Drive, Notion…), **MCP servers** (yours, per folder, and from plugins), **plugins**, **skills** (yours, synced from claude.ai, from plugins, per folder) and **hooks**. Connections show live status — *Connected*, *Needs sign-in*, *Failed* — from your own `claude mcp list`. Each folder's view lists what that folder adds on top. Read-only: change things in Claude Code with `/plugin`, `/mcp` and `/hooks`.
+
+![Toolkit: connectors, MCP servers, plugins, skills and hooks with live status](docs/screenshots/toolkit.jpg)
+
+Only names, descriptions, a server's host or program name reach the page — never env values, headers, tokens or full commands.
+
 ### Everywhere
 - **⌘K** — jump to any session, folder, handoff or page. Live sessions first, matches highlighted. One more ↵ searches inside every conversation.
 - **ⓘ** on every session — hover for a quick card, click for everything.
 - **Notifications** when a session starts waiting for you (while Orbit is open).
+- **Your account** — who Claude Code is signed in as, your plan, and an estimate of the next billing date.
 - **Retention warning** — Claude Code deletes transcripts after 30 days by default. Orbit tells you and can raise it to a year (with a backup of your settings).
-- Dark and light themes, keyboard shortcuts (`/` search, `G B` board, `G W` workspace, `G T` timeline, `G S` search, `G H` handoffs).
+- Dark and light themes, keyboard shortcuts (`/` search, `G B` board, `G W` workspace, `G T` timeline, `G S` search, `G H` handoffs, `G K` toolkit).
 
 ## Install
 

@@ -5,7 +5,7 @@ import { homeDir } from '../config.js';
 const DAY = 86400000;
 
 /** Where Claude Code keeps its account profile for a config dir: ~/.claude.json, or <CLAUDE_CONFIG_DIR>/.claude.json. */
-function profileFile(dir) {
+export function profileFile(dir) {
   return path.resolve(dir) === path.join(homeDir, '.claude') ? path.join(homeDir, '.claude.json') : path.join(dir, '.claude.json');
 }
 

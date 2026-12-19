@@ -8,6 +8,7 @@ import { Workspace } from './views/Workspace';
 import { Timeline } from './views/Timeline';
 import { Handoffs } from './views/Handoffs';
 import { Search } from './views/Search';
+import { Toolkit } from './views/Toolkit';
 import { Palette } from './components/Palette';
 import { guessHome } from './util';
 
@@ -140,7 +141,7 @@ export default function App() {
       if (e.key === '/' && !e.metaKey && !e.ctrlKey) { e.preventDefault(); setPage('search'); return; }
       if (e.key.toLowerCase() === 'g') { gPressed.current = Date.now(); return; }
       if (Date.now() - gPressed.current < 900) {
-        const m: Record<string, Page> = { b: 'board', w: 'workspace', t: 'timeline', s: 'search', h: 'handoffs' };
+        const m: Record<string, Page> = { b: 'board', w: 'workspace', t: 'timeline', s: 'search', h: 'handoffs', k: 'toolkit' };
         const pg = m[e.key.toLowerCase()];
         if (pg) { setPage(pg); gPressed.current = 0; }
       }
@@ -186,9 +187,9 @@ export default function App() {
             <span className="brand-mark" aria-hidden /><span>orbit</span>
           </button>
           <nav className="pages" role="tablist">
-            {(['board', 'workspace', 'timeline', 'search', 'handoffs'] as Page[]).map((p) => (
+            {(['board', 'workspace', 'timeline', 'search', 'handoffs', 'toolkit'] as Page[]).map((p) => (
               <button key={p} role="tab" aria-selected={page === p} className={page === p ? 'on' : ''} onClick={() => setPage(p)}>
-                {p === 'board' ? 'Board' : p === 'workspace' ? `Workspace${tabs.length ? ` · ${tabs.length}` : ''}` : p === 'timeline' ? 'Timeline' : p === 'search' ? 'Search' : 'Handoffs'}
+                {p === 'board' ? 'Board' : p === 'workspace' ? `Workspace${tabs.length ? ` · ${tabs.length}` : ''}` : p === 'timeline' ? 'Timeline' : p === 'search' ? 'Search' : p === 'toolkit' ? 'Toolkit' : 'Handoffs'}
               </button>
             ))}
           </nav>
@@ -221,6 +222,7 @@ export default function App() {
           {page === 'timeline' && <Timeline />}
           {page === 'search' && <Search />}
           {page === 'handoffs' && <Handoffs />}
+          {page === 'toolkit' && <Toolkit />}
           {/* Workspace stays mounted so terminals keep their screen while you look elsewhere. */}
           <div className="page-ws" hidden={page !== 'workspace'}><Workspace /></div>
         </main>

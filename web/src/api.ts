@@ -27,6 +27,19 @@ export interface Account {
   role?: string | null; billing?: string | null; extraUsage?: boolean; subscribedAt?: string | null;
   renewsAt?: number | null; trialEndsAt?: string | null;
 }
+export type McpState = 'connected' | 'auth' | 'pending' | 'failed' | 'unknown';
+export interface TkSkill { name: string; description: string; source: 'user' | 'claude.ai' | 'plugin' | 'project'; plugin?: string; project?: string }
+export interface TkServer { name: string; scope: 'user' | 'local' | 'project' | 'plugin' | 'detected'; transport: string; target: string | null; plugin?: string; project?: string }
+export interface TkHook { event: string; matcher: string | null; run: string; source: 'user' | 'plugin' | 'project'; plugin?: string; project?: string }
+export interface TkPlugin {
+  id: string; name: string; marketplace: string | null; version: string | null; scope: string; enabled: boolean;
+  installedAt: string | null; updatedAt: string | null; description: string; author: string | null;
+  counts: { skills: number; commands: number; agents: number; hooks: number; mcp: number };
+}
+export interface Toolkit {
+  plugins: TkPlugin[]; skills: TkSkill[]; mcp: TkServer[]; hooks: TkHook[]; connectors: { name: string; id: string }[]; projects: string[];
+  status: { items: Record<string, McpState>; checkedAt: number; running: boolean; error: string | null };
+}
 export interface IndexData {
   sessions: Session[]; projects: Project[]; generatedAt: number;
   sources: { claudeDirs: string[]; desktop: string | null; counts: Record<string, unknown> };
@@ -105,5 +118,7 @@ export const api = {
   summarySettings: (b: { enabled?: boolean; model?: SumModel }) => req<{ enabled: boolean; model: SumModel }>('POST', '/api/summaries/settings', b),
   summarize: (b: { keys?: string[]; all?: boolean }) => req<SummaryStatus & { added: number }>('POST', '/api/summaries/run', b),
   cancelSummaries: () => req<SummaryStatus>('POST', '/api/summaries/cancel', {}),
+  toolkit: () => req<Toolkit>('GET', '/api/toolkit'),
+  checkToolkit: () => req<Toolkit['status']>('POST', '/api/toolkit/check', {}),
   setRetention: (days: number) => req<IndexData['retention'] & { backup: string }>('POST', '/api/retention', { days }),
 };

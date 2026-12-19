@@ -6,6 +6,7 @@ import { Clip } from '../components/Clip';
 import { InfoTip } from '../components/InfoTip';
 import { TermView } from '../components/TerminalDock';
 import { SessionPane } from './SessionPane';
+import { FolderToolkit } from '../components/FolderToolkit';
 import { ORIGIN_LABEL, ago, compact, duration, sessionMatches, status, tildify, usd, when } from '../util';
 
 const PER_PROJECT = 6;
@@ -179,6 +180,7 @@ function ProjectPane({ cwd }: { cwd: string }) {
           <button disabled={!p.exists || !o.canTerm} onClick={() => o.shellHere(p.cwd)}>Shell here</button>
           <button className="ghost" disabled={!p.exists} onClick={() => o.reveal(p.cwd!)}>Show in Finder</button>
         </div>
+        <FolderToolkit cwd={p.cwd!} />
         {(() => { const h = o.handoffsFor(p.cwd)[0]; return h ? (
           <div className="hcallout">
             <span className="hcard-ico">⇄</span>

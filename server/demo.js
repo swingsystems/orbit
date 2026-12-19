@@ -164,8 +164,38 @@ export function makeDemo() {
     displayName: 'Alex', emailAddress: 'alex@example.com', organizationName: 'Example Co',
     organizationType: 'claude_max', organizationRateLimitTier: 'default_claude_max_5x', billingType: 'stripe_subscription',
     subscriptionCreatedAt: new Date(now - 200 * DAY).toISOString(), hasExtraUsageEnabled: false,
-  } }));
-  w(path.join(claude, 'settings.json'), JSON.stringify({ cleanupPeriodDays: 365 }, null, 2));
+  },
+  mcpServers: {
+    github: { type: 'http', url: 'https://api.githubcopilot.com/mcp/' },
+    postgres: { command: 'npx', args: ['-y', '@modelcontextprotocol/server-postgres'] },
+  },
+  claudeAiMcpEverConnected: ['claude.ai Gmail', 'claude.ai Google Drive', 'claude.ai Notion'],
+  }));
+  // Demo plugins, skills and hooks.
+  const plug = (name, desc, skills) => {
+    const dir = path.join(claude, 'plugins', 'cache', 'demo-market', name, '1.2.0');
+    w(path.join(dir, '.claude-plugin', 'plugin.json'), JSON.stringify({ name, description: desc, version: '1.2.0' }));
+    for (const [sk, d] of skills) w(path.join(dir, 'skills', sk, 'SKILL.md'), `---\nname: ${sk}\ndescription: ${d}\n---\n`);
+    return dir;
+  };
+  const p1 = plug('docs-helper', 'Search and cite your internal docs while you code.', [['cite-docs', 'Find the right internal doc and quote it with a link.']]);
+  w(path.join(p1, '.mcp.json'), JSON.stringify({ mcpServers: { search: { command: 'node', args: ['server.js'] } } }));
+  const p2 = plug('review-kit', 'Code review checklists and a reviewer agent.', [['review-pr', 'Review a pull request against the team checklist.'], ['security-pass', 'Look for injection, auth and secrets issues in a diff.']]);
+  w(path.join(p2, 'agents', 'reviewer.md'), '---\nname: reviewer\n---\n');
+  const p3 = plug('release-notes', 'Draft release notes from merged PRs.', [['draft-notes', 'Turn merged PRs into user-facing release notes.']]);
+  w(path.join(claude, 'plugins', 'installed_plugins.json'), JSON.stringify({ version: 2, plugins: Object.fromEntries(
+    [['docs-helper', p1], ['review-kit', p2], ['release-notes', p3]].map(([n, d]) => [`${n}@demo-market`, [{ scope: 'user', installPath: d, version: '1.2.0', installedAt: new Date(now - 40 * DAY).toISOString(), lastUpdated: new Date(now - 3 * DAY).toISOString() }]])) }));
+  w(path.join(claude, 'skills', 'changelog-style', 'SKILL.md'), '---\nname: changelog-style\ndescription: How we write changelog entries — tense, scope, links.\n---\n');
+  w(path.join(home, 'Projects', 'acme-api', '.mcp.json'), JSON.stringify({ mcpServers: { 'staging-db': { command: 'uvx', args: ['mcp-server-postgres'] } } }));
+  w(path.join(home, 'Projects', 'acme-api', '.claude', 'skills', 'api-conventions', 'SKILL.md'), '---\nname: api-conventions\ndescription: Error shapes, pagination and versioning rules for acme-api.\n---\n');
+  w(path.join(claude, 'settings.json'), JSON.stringify({
+    cleanupPeriodDays: 365,
+    enabledPlugins: { 'docs-helper@demo-market': true, 'review-kit@demo-market': true, 'release-notes@demo-market': false },
+    hooks: {
+      PostToolUse: [{ matcher: 'Edit|Write', hooks: [{ type: 'command', command: 'npx prettier --write' }] }],
+      Stop: [{ hooks: [{ type: 'command', command: 'say done' }] }],
+    },
+  }, null, 2));
   w(path.join(claude, 'plans', 'calm-orbiting-heron.md'), '# Plan: per-tenant rate limits\n\n## Context\nSupport wants limits per tenant, aligned with billing plans.\n\n## Steps\n1. Token bucket in Redis\n2. Middleware + headers\n3. Load test\n');
 
   const base = path.join(desktop, 'local-agent-mode-sessions', 'demo-account', 'demo-org');

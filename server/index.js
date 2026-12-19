@@ -17,6 +17,7 @@ import { Summarizer } from './summarize.js';
 import { readHandoffContent } from './sources/handoffs.js';
 import { claudeDirs } from './config.js';
 import { readAccount } from './sources/account.js';
+import { readToolkit, McpStatus } from './sources/toolkit.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const webDir = path.join(here, '..', 'dist', 'web');
@@ -93,6 +94,23 @@ export async function startServer({ port = 4777, openBrowser = true } = {}) {
     const cwd = req.query.cwd ? String(req.query.cwd) : null;
     return search.search({ q, kinds, cwd, since });
   });
+
+  // ---- toolkit -----------------------------------------------------------------
+  const mcpStatus = new McpStatus();
+  app.get('/api/toolkit', async () => {
+    const dir = claudeDirs()[0];
+    const tk = dir ? readToolkit(dir, indexer.state.projects.map((p) => p.cwd)) : { plugins: [], skills: [], mcp: [], hooks: [], connectors: [], projects: [] };
+    // Connectors the live check saw but the profile never listed (e.g. ones that still need sign-in).
+    const known = new Set(tk.connectors.map((c) => c.id));
+    for (const n of Object.keys(mcpStatus.items)) if (n.startsWith('claude.ai ') && !known.has(n)) tk.connectors.push({ name: n.slice(10), id: n });
+    // Servers Claude Code reported that the file scan didn't find (it looks in more places than Orbit reads).
+    const have = new Set(tk.mcp.map((m) => (m.scope === 'plugin' ? `plugin:${m.plugin}:${m.name}` : m.name)));
+    for (const n of Object.keys(mcpStatus.items)) {
+      if (!n.startsWith('claude.ai ') && !have.has(n)) tk.mcp.push({ name: n.replace(/^plugin:[^:]+:/, ''), scope: 'detected', transport: '', target: null });
+    }
+    return { ...tk, status: mcpStatus.state() };
+  });
+  app.post('/api/toolkit/check', async () => mcpStatus.check(os.homedir()));
 
   // ---- summaries --------------------------------------------------------------
   app.get('/api/summaries', async () => {
