@@ -75,7 +75,7 @@ export class Auth {
   }
 
   valid(cookies) {
-    const sid = cookies && cookies[COOKIE];
+    const sid = cookies && cookies[this.cookieName];
     if (!sid) return false;
     const exp = this.sessions.get(hash(sid));
     return !!exp && exp > Date.now();
@@ -83,5 +83,6 @@ export class Auth {
 
   get ttlSeconds() { return SESSION_TTL / 1000; }
 
-  get cookieName() { return COOKIE; }
+  // Browsers share cookies across ports, so two Orbits (e.g. --demo and your real one) need different names.
+  get cookieName() { return `${COOKIE}_${this.port}`; }
 }

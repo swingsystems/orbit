@@ -97,7 +97,8 @@ describe('safety', () => {
     const sid = a.exchange(t);
     expect(sid).toBeTruthy();
     expect(a.exchange(t)).toBeNull();
-    expect(a.valid({ orbit_sid: sid })).toBe(true);
+    expect(a.valid({ [a.cookieName]: sid })).toBe(true);
+    expect(a.valid({ orbit_sid_1: sid })).toBe(false); // another port's cookie name
     expect(a.allowedHost('127.0.0.1:5555')).toBe(true);
     expect(a.allowedHost('evil.com:5555')).toBe(false);
     expect(a.allowedOrigin('null')).toBe(false);

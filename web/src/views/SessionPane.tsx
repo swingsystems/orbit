@@ -1,26 +1,53 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { SessionDetail } from '../api';
-import { when } from '../util';
+import { parseQuery, textMatches, when } from '../util';
+import { Highlight } from '../components/Highlight';
 import { md } from '../md';
 
 type Mode = 'conversation' | 'prompts' | 'files';
 
 /** Center-stage reader for one session: conversation, your prompts, files changed. */
-export function SessionPane({ d, err }: { d: SessionDetail | null; err: string | null }) {
+export function SessionPane({ d, err, initialFind }: { d: SessionDetail | null; err: string | null; initialFind?: string }) {
   const [mode, setMode] = useState<Mode>('conversation');
   const [tools, setTools] = useState(false);
   const [find, setFind] = useState('');
   const body = useRef<HTMLDivElement>(null);
 
   useEffect(() => { if (d) setMode(d.events?.length ? 'conversation' : 'prompts'); }, [d?.key]);
+  // Opened from search: start filtered to the matches.
+  useEffect(() => { setFind(initialFind ?? ''); }, [d?.key, initialFind]);
+  const fq = useMemo(() => parseQuery(find), [find]);
+  const filtering = fq.all.length + fq.not.length > 0;
 
   const events = useMemo(() => {
     const all = d?.events ?? [];
-    const f = find.trim().toLowerCase();
-    return all.filter((e) => (tools || e.kind === 'user' || e.kind === 'assistant') && (!f || `${e.text ?? ''} ${e.input ?? ''} ${e.name ?? ''}`.toLowerCase().includes(f)));
-  }, [d, tools, find]);
+    return all.filter((e) => (tools || e.kind === 'user' || e.kind === 'assistant') && (!filtering || textMatches(`${e.text ?? ''} ${e.input ?? ''} ${e.name ?? ''}`, fq)));
+  }, [d, tools, fq, filtering]);
 
-  const prompts = d?.promptLog?.length ? d.promptLog : (d?.events ?? []).filter((e) => e.kind === 'user').map((e) => ({ ts: e.ts, text: e.text ?? '' }));
+  const allPrompts = d?.promptLog?.length ? d.promptLog : (d?.events ?? []).filter((e) => e.kind === 'user').map((e) => ({ ts: e.ts, text: e.text ?? '' }));
+  const prompts = filtering ? allPrompts.filter((p) => textMatches(p.text, fq)) : allPrompts;
+  // Highlight matches inside rendered replies without touching their (sanitized) HTML.
+  useEffect(() => {
+    const reg = (globalThis as { CSS?: { highlights?: Map<string, unknown> } }).CSS?.highlights;
+    const HL = (globalThis as { Highlight?: new (...r: Range[]) => unknown }).Highlight;
+    if (!reg || !HL) return;
+    reg.delete('orbit-find');
+    if (!fq.all.length || !body.current) return;
+    const ranges: Range[] = [];
+    for (const el of body.current.querySelectorAll('.md')) {
+      const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      for (let n = walk.nextNode(); n && ranges.length < 2000; n = walk.nextNode()) {
+        const lc = (n.textContent ?? '').toLowerCase();
+        for (const t of fq.all) {
+          for (let i = lc.indexOf(t); i >= 0; i = lc.indexOf(t, i + t.length)) {
+            const r = new Range(); r.setStart(n, i); r.setEnd(n, i + t.length); ranges.push(r);
+          }
+        }
+      }
+    }
+    reg.set('orbit-find', new HL(...ranges));
+    return () => { reg.delete('orbit-find'); };
+  }, [events, fq, mode]);
   const toEnd = () => body.current?.scrollTo({ top: body.current.scrollHeight, behavior: 'smooth' });
 
   if (err) return <div className="pane-empty error">{err}</div>;
@@ -34,13 +61,14 @@ export function SessionPane({ d, err }: { d: SessionDetail | null; err: string |
           <button className={mode === 'prompts' ? 'on' : ''} onClick={() => setMode('prompts')}>Your prompts · {prompts.length}</button>
           <button className={mode === 'files' ? 'on' : ''} onClick={() => setMode('files')}>Files · {d.filesTouched?.length ?? 0}</button>
         </div>
-        {mode === 'conversation' && (
-          <>
-            <label className="check"><input type="checkbox" checked={tools} onChange={(e) => setTools(e.target.checked)} /> Show tool calls</label>
-            <input className="field small" placeholder="Find in conversation" value={find} onChange={(e) => setFind(e.target.value)} />
-            <button className="ghost small" onClick={toEnd}>Latest ↓</button>
-          </>
+        {mode === 'conversation' && <label className="check"><input type="checkbox" checked={tools} onChange={(e) => setTools(e.target.checked)} /> Show tool calls</label>}
+        {mode !== 'files' && (
+          <span className="findbox">
+            <input className="field small" placeholder={mode === 'prompts' ? 'Find in your prompts' : 'Find in conversation'} value={find} onChange={(e) => setFind(e.target.value)} />
+            {filtering && <button className="ghost small" onClick={() => setFind('')} title="Show everything">Clear</button>}
+          </span>
         )}
+        {mode === 'conversation' && <button className="ghost small" onClick={toEnd}>Latest ↓</button>}
       </div>
       <div className="spane-body" ref={body}>
         {mode === 'conversation' && (
@@ -48,8 +76,8 @@ export function SessionPane({ d, err }: { d: SessionDetail | null; err: string |
             <ol className="convo">
               {events.map((e, i) => (
                 <li key={i} className={`ev ev-${e.kind} ${e.error ? 'ev-error' : ''}`}>
-                  {e.kind === 'user' && <div className="you"><div className="who">You · {when(e.ts)}</div><div className="txt">{e.text}</div></div>}
-                  {e.kind === 'assistant' && <div className="md" dangerouslySetInnerHTML={{ __html: md(e.text ?? '') }} />}
+                  {e.kind === 'user' && <div className="you"><div className="who">You · {when(e.ts)}</div><div className="txt"><Highlight text={e.text ?? ''} terms={fq.all} /></div></div>}
+                  {e.kind === 'assistant' && <div className={`md ${filtering ? 'hit' : ''}`} dangerouslySetInnerHTML={{ __html: md(e.text ?? '') }} />}
                   {e.kind === 'tool_use' && <details><summary><span className="tool">{e.name}</span></summary><pre>{e.input}</pre></details>}
                   {e.kind === 'tool_result' && <details><summary className="dim">{e.error ? 'error' : 'result'}</summary><pre>{e.text}</pre></details>}
                 </li>
@@ -60,8 +88,8 @@ export function SessionPane({ d, err }: { d: SessionDetail | null; err: string |
         )}
         {mode === 'prompts' && (
           prompts.length ? (
-            <ol className="prompts">{prompts.map((p, i) => <li key={i}><time>{when(p.ts)}</time><div className="txt">{p.text}</div></li>)}</ol>
-          ) : <p className="dim">No prompts recorded.</p>
+            <ol className="prompts">{prompts.map((p, i) => <li key={i}><time>{when(p.ts)}</time><div className="txt"><Highlight text={p.text} terms={fq.all} /></div></li>)}</ol>
+          ) : <p className="dim">{filtering ? `No prompts match “${find}”.` : 'No prompts recorded.'}</p>
         )}
         {mode === 'files' && (
           d.filesTouched?.length ? (

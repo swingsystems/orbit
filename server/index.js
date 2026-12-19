@@ -12,6 +12,7 @@ import { Indexer } from './indexer.js';
 import { TermManager, ptyAvailable, ptyLoadError, which } from './pty.js';
 import { loadTranscriptEvents } from './sources/transcripts.js';
 import { HandoffIndex } from './handoffIndex.js';
+import { SearchIndex } from './search.js';
 import { readHandoffContent } from './sources/handoffs.js';
 import { claudeDirs } from './config.js';
 
@@ -26,6 +27,8 @@ export async function startServer({ port = 4777, openBrowser = true } = {}) {
   await indexer.refresh();
   const handoffs = new HandoffIndex(indexer);
   handoffs.scan();
+  const search = new SearchIndex(indexer, handoffs);
+  search.refresh();
 
   const app = Fastify({ logger: false, bodyLimit: 1024 * 1024 });
   await app.register(fastifyCookie);
@@ -72,6 +75,17 @@ export async function startServer({ port = 4777, openBrowser = true } = {}) {
     const events = s.transcript ? await loadTranscriptEvents(s.transcript) : null;
     const { configDir, ...rest } = s;
     return { ...rest, transcript: !!s.transcript, transcriptPath: s.transcript, events };
+  });
+
+  // ---- search ---------------------------------------------------------------
+  const KINDS = new Set(['title', 'prompt', 'reply', 'handoff', 'plan']);
+  app.get('/api/search', async (req) => {
+    await search.ensure();
+    const q = String(req.query.q || '').slice(0, 500);
+    const kinds = String(req.query.kinds || '').split(',').filter((k) => KINDS.has(k));
+    const since = Number(req.query.since) || 0;
+    const cwd = req.query.cwd ? String(req.query.cwd) : null;
+    return search.search({ q, kinds, cwd, since });
   });
 
   // ---- handoffs ------------------------------------------------------------

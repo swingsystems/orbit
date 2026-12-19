@@ -3,16 +3,18 @@ import type { Handoff, Project, Session } from '../api';
 import { ORIGIN_LABEL, ago, sessionMatches, status, tildify } from '../util';
 
 type Item =
-  | { kind: 'action'; id: 'board' | 'workspace' | 'timeline' | 'handoffs' | 'shell'; label: string; hint: string }
+  | { kind: 'action'; id: 'board' | 'workspace' | 'timeline' | 'search' | 'handoffs' | 'shell'; label: string; hint: string }
   | { kind: 'folder'; p: Project }
   | { kind: 'session'; s: Session }
   | { kind: 'handoff'; h: Handoff }
-  | { kind: 'all'; n: number };
+  | { kind: 'all'; n: number }
+  | { kind: 'fulltext' };
 
 const ACTIONS: Extract<Item, { kind: 'action' }>[] = [
   { kind: 'action', id: 'board', label: 'Go to Board', hint: 'G B' },
   { kind: 'action', id: 'workspace', label: 'Go to Workspace', hint: 'G W' },
   { kind: 'action', id: 'timeline', label: 'Go to Timeline', hint: 'G T' },
+  { kind: 'action', id: 'search', label: 'Go to Search', hint: '/' },
   { kind: 'action', id: 'handoffs', label: 'Go to Handoffs', hint: 'G H' },
   { kind: 'action', id: 'shell', label: 'New shell', hint: '' },
 ];
@@ -23,12 +25,12 @@ const TOP_SESSIONS = 8;
  * and one "see all" row that hands the query to the Workspace tree.
  */
 export function Palette({
-  open, setOpen, sessions, projects, home, onSession, onProject, onAction, onSeeAll, handoffs, onHandoff,
+  open, setOpen, sessions, projects, home, onSession, onProject, onAction, onSeeAll, handoffs, onHandoff, onFullText,
 }: {
   open: boolean; setOpen: (v: boolean) => void; sessions: Session[]; projects: Project[]; home?: string;
   onSession: (s: Session) => void; onProject: (p: Project) => void;
-  onAction: (a: 'board' | 'workspace' | 'timeline' | 'handoffs' | 'shell') => void; onSeeAll: (q: string) => void;
-  handoffs: Handoff[]; onHandoff: (h: Handoff) => void;
+  onAction: (a: 'board' | 'workspace' | 'timeline' | 'search' | 'handoffs' | 'shell') => void; onSeeAll: (q: string) => void;
+  handoffs: Handoff[]; onHandoff: (h: Handoff) => void; onFullText: (q: string) => void;
 }) {
   const [q, setQ] = useState('');
   const [i, setI] = useState(0);
@@ -60,6 +62,7 @@ export function Palette({
     const score = (s: Session) => (s.live ? 4 : 0) + (words.every((w) => s.displayTitle.toLowerCase().includes(w)) ? 2 : 0) + (s.resumable ? 1 : 0);
     matches.slice().sort((a, b) => score(b) - score(a)).slice(0, TOP_SESSIONS).forEach((s) => out.push({ kind: 'session', s }));
     if (matches.length > TOP_SESSIONS) out.push({ kind: 'all', n: matches.length });
+    out.push({ kind: 'fulltext' });
     return { items: out, total: matches.length };
   }, [q, sessions, projects, handoffs]);
 
@@ -74,7 +77,8 @@ export function Palette({
     else if (it.kind === 'folder') onProject(it.p);
     else if (it.kind === 'session') onSession(it.s);
     else if (it.kind === 'handoff') onHandoff(it.h);
-    else onSeeAll(q);
+    else if (it.kind === 'all') onSeeAll(q);
+    else onFullText(q);
     setOpen(false);
   };
   const onKey = (e: React.KeyboardEvent) => {
@@ -86,10 +90,10 @@ export function Palette({
 
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const headOf = (it: Item, n: number): string | null => {
-    const label = it.kind === 'action' ? 'Go' : it.kind === 'folder' ? 'Folders' : it.kind === 'handoff' ? 'Handoffs' : it.kind === 'all' ? null
+    const label = it.kind === 'action' ? 'Go' : it.kind === 'folder' ? 'Folders' : it.kind === 'handoff' ? 'Handoffs' : it.kind === 'all' || it.kind === 'fulltext' ? null
       : !q ? (it.s.live ? 'Live now' : 'Resume recent') : `Sessions · ${total}`;
     const prev = items[n - 1];
-    const prevLabel = !prev ? '' : prev.kind === 'action' ? 'Go' : prev.kind === 'folder' ? 'Folders' : prev.kind === 'handoff' ? 'Handoffs' : prev.kind === 'all' ? null
+    const prevLabel = !prev ? '' : prev.kind === 'action' ? 'Go' : prev.kind === 'folder' ? 'Folders' : prev.kind === 'handoff' ? 'Handoffs' : prev.kind === 'all' || prev.kind === 'fulltext' ? null
       : !q ? (prev.s.live ? 'Live now' : 'Resume recent') : `Sessions · ${total}`;
     return label && label !== prevLabel ? label : null;
   };
@@ -101,10 +105,10 @@ export function Palette({
           onChange={(e) => setQ(e.target.value)} onKeyDown={onKey}
           role="combobox" aria-expanded aria-controls="pal-list" aria-activedescendant={`pal-${i}`} />
         <ul className="pal-list" id="pal-list" role="listbox" ref={listRef}>
-          {items.length === 0 && <li className="pal-empty">No match for “{q}”. Try a folder name or a word from a prompt.</li>}
+          {items.length === 0 && <li className="pal-empty">Type to search.</li>}
           {items.map((it, n) => {
             const head = headOf(it, n);
-            const key = it.kind === 'session' ? it.s.key : it.kind === 'folder' ? `f:${it.p.cwd}` : it.kind === 'action' ? `a:${it.id}` : it.kind === 'handoff' ? `h:${it.h.id}` : 'all';
+            const key = it.kind === 'session' ? it.s.key : it.kind === 'folder' ? `f:${it.p.cwd}` : it.kind === 'action' ? `a:${it.id}` : it.kind === 'handoff' ? `h:${it.h.id}` : it.kind;
             return (
               <li key={key} role="presentation">
                 {head && <div className="pal-head">{head}</div>}
@@ -129,6 +133,7 @@ export function Palette({
                     {it.h.latest && <span className="pal-badge">latest</span>}
                   </>}
                   {it.kind === 'all' && <span className="pal-all">See all {it.n} matching sessions in Workspace →</span>}
+                  {it.kind === 'fulltext' && <span className="pal-all">Search inside every conversation and note for “{q.trim()}” →</span>}
                 </div>
               </li>
             );

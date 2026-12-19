@@ -144,3 +144,18 @@ export async function loadTranscriptEvents(file, { maxEvents = 3000 } = {}) {
   });
   return events;
 }
+
+/** What search needs from a transcript: your prompts and Claude's replies (no tool output), in order. */
+export async function loadSearchText(file, { maxChars = 50000 } = {}) {
+  const out = [];
+  await eachLine(file, (r) => {
+    if ((r.type !== 'user' && r.type !== 'assistant') || r.isSidechain || r.isMeta || r.toolUseResult) return;
+    const m = r.message || {};
+    const raw = typeof m.content === 'string' ? m.content
+      : Array.isArray(m.content) ? m.content.filter((b) => b && b.type === 'text').map((b) => b.text).join('\n') : '';
+    const text = r.type === 'user' ? cleanPrompt(raw) : raw;
+    if (!text || !text.trim()) return;
+    out.push({ kind: r.type === 'user' ? 'prompt' : 'reply', ts: r.timestamp ? Date.parse(r.timestamp) : 0, text: text.slice(0, maxChars) });
+  });
+  return out;
+}

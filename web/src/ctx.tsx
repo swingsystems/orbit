@@ -1,7 +1,7 @@
 import { createContext, useContext } from 'react';
 import type { Handoff, HandoffState, IndexData, Project, Session, TermInfo } from './api';
 
-export type Page = 'board' | 'workspace' | 'timeline' | 'handoffs';
+export type Page = 'board' | 'workspace' | 'timeline' | 'search' | 'handoffs';
 export type Tab = { type: 'session'; key: string } | { type: 'term'; id: string } | { type: 'project'; cwd: string };
 
 export interface Orbit {
@@ -13,7 +13,10 @@ export interface Orbit {
   termSession: Record<string, string>; // termId -> session key it resumed
   tabs: Tab[];
   activeTab: Tab | null;
-  openSession: (s: Session) => void;
+  openSession: (s: Session, find?: string) => void;
+  sessionFind: Record<string, string>; // session key -> text to find when it opens
+  searchQuery: string;
+  setSearchQuery: (q: string) => void;
   openProject: (p: Project | string | null) => void;
   focusTab: (t: Tab) => void;
   closeTab: (t: Tab) => void;

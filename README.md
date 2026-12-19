@@ -45,17 +45,24 @@ One lane per project. A thin line shows each session's span; beads mark the hour
 
 ![Timeline: one lane per project, beads for active hours](docs/screenshots/timeline.jpg)
 
+### Search
+Full-text search across every prompt you wrote, every Claude reply, session titles, handoff notes and plans — including old sessions whose transcripts were cleaned up (their prompts survive in your history). Filter by kind, folder and date; `"exact phrase"` and `-exclude` work. Pick a result and the session opens filtered to the matches, highlighted. Press `/` from anywhere, or hand a ⌘K query over with one keystroke.
+
+![Search: results grouped by session, with highlighted snippets](docs/screenshots/search.jpg)
+
+Tool output is left out on purpose: it is most of the bytes and almost none of the meaning. Search runs in memory with no database to install; on a heavy user's machine (300+ sessions) it indexes in about a second and answers in a few milliseconds.
+
 ### Handoffs
 Finds your handoff notes (`session_handoff.md`, `HANDOFF.md`, `SESSION-HANDOFF-2026-10-01.md`, `session notes.txt` …) and Claude plans, links each one to its project and the session that wrote it, and warns you when newer sessions may have made it stale. **Continue from this handoff** starts Claude in the right folder, reading the note.
 
 ![Handoffs: notes grouped by project with freshness badges](docs/screenshots/handoffs.jpg)
 
 ### Everywhere
-- **⌘K** — jump to any session, folder, handoff or page. Live sessions first, matches highlighted.
+- **⌘K** — jump to any session, folder, handoff or page. Live sessions first, matches highlighted. One more ↵ searches inside every conversation.
 - **ⓘ** on every session — hover for a quick card, click for everything.
 - **Notifications** when a session starts waiting for you (while Orbit is open).
 - **Retention warning** — Claude Code deletes transcripts after 30 days by default. Orbit tells you and can raise it to a year (with a backup of your settings).
-- Dark and light themes, keyboard shortcuts (`G B` board, `G W` workspace, `G T` timeline, `G H` handoffs).
+- Dark and light themes, keyboard shortcuts (`/` search, `G B` board, `G W` workspace, `G T` timeline, `G S` search, `G H` handoffs).
 
 ## Install
 
@@ -116,7 +123,7 @@ npm run demo
 - [x] Sessions from terminal, IDE and Claude Desktop — Board, Workspace, Timeline
 - [x] Built-in terminal: resume, new session, shell
 - [x] Handoff library
-- [ ] Full-text search across every prompt, conversation and handoff
+- [x] Full-text search across every prompt, conversation and handoff
 - [ ] Opt-in AI summaries per session (runs through your own `claude`)
 - [ ] Transcript archive so nothing is lost to cleanup
 - [ ] Remote machines and cloud sessions

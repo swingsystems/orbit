@@ -55,6 +55,22 @@ export function status(s: Session): Status {
   return s.live.status === 'busy' ? 'busy' : 'idle';
 }
 
+/** Same rules as the server: "quoted phrases" stay together, -word excludes. Lowercased. */
+export function parseQuery(q: string): { all: string[]; not: string[] } {
+  const all: string[] = [], not: string[] = [];
+  for (const m of q.matchAll(/(-?)"([^"]+)"|(-?)(\S+)/g)) {
+    const neg = m[1] || m[3];
+    const t = (m[2] ?? m[4]).toLowerCase().trim();
+    if (!t || (neg && t === '-')) continue;
+    (neg ? not : all).push(t);
+  }
+  return { all, not };
+}
+export function textMatches(text: string, q: { all: string[]; not: string[] }): boolean {
+  const lc = text.toLowerCase();
+  return q.all.every((t) => lc.includes(t)) && !q.not.some((t) => lc.includes(t));
+}
+
 export function sessionMatches(s: Session, q: string): boolean {
   if (!q) return true;
   const hay = `${s.displayTitle} ${s.firstPrompt ?? ''} ${s.lastPrompt ?? ''} ${s.cwd ?? ''} ${s.id} ${s.gitBranch ?? ''} ${s.model ?? ''}`.toLowerCase();

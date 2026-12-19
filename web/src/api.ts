@@ -45,6 +45,12 @@ export interface HandoffState {
   configured: boolean; roots: string[]; candidates: string[]; items: Handoff[];
   scannedAt: number; scanMs: number; truncated: boolean;
 }
+export type HitKind = 'title' | 'prompt' | 'reply' | 'handoff' | 'plan';
+export interface SearchGroup {
+  type: 'session' | 'note'; key: string | null; hid: string | null; cwd: string | null;
+  count: number; score: number; lastTs: number; hits: { kind: HitKind; ts: number; text: string }[];
+}
+export interface SearchResult { groups: SearchGroup[]; total: number; matches: number; terms: string[]; ms: number; docs: number; chars: number; indexing: boolean }
 export interface TermInfo { id: string; title: string; cwd: string; exited: boolean; createdAt: number }
 
 async function req<T>(method: string, url: string, body?: unknown): Promise<T> {
@@ -71,5 +77,12 @@ export const api = {
   handoff: (id: string) => req<Handoff & { content: string }>('GET', `/api/handoff?id=${encodeURIComponent(id)}`),
   setHandoffRoots: (roots: string[]) => req<HandoffState>('POST', '/api/handoffs/roots', { roots }),
   rescanHandoffs: () => req<HandoffState>('POST', '/api/handoffs/rescan', {}),
+  search: (p: { q: string; kinds?: HitKind[]; cwd?: string | null; since?: number }) => {
+    const u = new URLSearchParams({ q: p.q });
+    if (p.kinds?.length) u.set('kinds', p.kinds.join(','));
+    if (p.cwd) u.set('cwd', p.cwd);
+    if (p.since) u.set('since', String(p.since));
+    return req<SearchResult>('GET', `/api/search?${u}`);
+  },
   setRetention: (days: number) => req<IndexData['retention'] & { backup: string }>('POST', '/api/retention', { days }),
 };

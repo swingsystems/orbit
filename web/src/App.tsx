@@ -5,6 +5,7 @@ import { Board } from './views/Board';
 import { Workspace } from './views/Workspace';
 import { Timeline } from './views/Timeline';
 import { Handoffs } from './views/Handoffs';
+import { Search } from './views/Search';
 import { Palette } from './components/Palette';
 import { guessHome } from './util';
 
@@ -27,6 +28,8 @@ export default function App() {
   const prevStatus = useRef<Record<string, string>>({});
   const [handoffs, setHandoffs] = useState<HandoffState | null>(null);
   const [handoffFocus, setHandoffFocus] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [sessionFind, setSessionFind] = useState<Record<string, string>>({});
 
   useEffect(() => { document.documentElement.dataset.theme = theme; lsSet('orbit.theme', theme); }, [theme]);
   useEffect(() => { lsSet('orbit.page', page); }, [page]);
@@ -85,7 +88,10 @@ export default function App() {
     });
   }, []);
 
-  const openSession = useCallback((s: Session) => focusTab({ type: 'session', key: s.key }), [focusTab]);
+  const openSession = useCallback((s: Session, find?: string) => {
+    setSessionFind((x) => ({ ...x, [s.key]: find ?? '' }));
+    focusTab({ type: 'session', key: s.key });
+  }, [focusTab]);
   const openSessionRef = useRef(openSession);
   openSessionRef.current = openSession;
 
@@ -113,16 +119,17 @@ export default function App() {
     else flash('Notifications are blocked for this page in your browser settings.');
   };
 
-  // Keyboard: ⌘K palette, G then B/W/T to switch page, ⌘W closes tab, ⌘1-9 tabs.
+  // Keyboard: ⌘K palette, / search, G then B/W/T/S/H to switch page.
   const gPressed = useRef(0);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const typing = (e.target as HTMLElement)?.closest?.('input, textarea, .xterm');
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setPalette((v) => !v); return; }
       if (typing) return;
+      if (e.key === '/' && !e.metaKey && !e.ctrlKey) { e.preventDefault(); setPage('search'); return; }
       if (e.key.toLowerCase() === 'g') { gPressed.current = Date.now(); return; }
       if (Date.now() - gPressed.current < 900) {
-        const m: Record<string, Page> = { b: 'board', w: 'workspace', t: 'timeline', h: 'handoffs' };
+        const m: Record<string, Page> = { b: 'board', w: 'workspace', t: 'timeline', s: 'search', h: 'handoffs' };
         const pg = m[e.key.toLowerCase()];
         if (pg) { setPage(pg); gPressed.current = 0; }
       }
@@ -142,7 +149,7 @@ export default function App() {
 
   const ctx: Orbit = {
     data, home, page, setPage, terms, termSession, tabs, activeTab,
-    openSession, openProject, focusTab, closeTab,
+    openSession, openProject, focusTab, closeTab, sessionFind, searchQuery, setSearchQuery,
     resume: (s) => openTerm({ mode: 'resume', key: s.key }, s.key),
     newHere: (cwd, prompt) => openTerm({ mode: 'new', cwd, prompt }),
     shellHere: (cwd) => openTerm({ mode: 'shell', cwd }),
@@ -162,9 +169,9 @@ export default function App() {
             <span className="brand-mark" aria-hidden /><span>orbit</span>
           </button>
           <nav className="pages" role="tablist">
-            {(['board', 'workspace', 'timeline', 'handoffs'] as Page[]).map((p) => (
+            {(['board', 'workspace', 'timeline', 'search', 'handoffs'] as Page[]).map((p) => (
               <button key={p} role="tab" aria-selected={page === p} className={page === p ? 'on' : ''} onClick={() => setPage(p)}>
-                {p === 'board' ? 'Board' : p === 'workspace' ? `Workspace${tabs.length ? ` · ${tabs.length}` : ''}` : p === 'timeline' ? 'Timeline' : 'Handoffs'}
+                {p === 'board' ? 'Board' : p === 'workspace' ? `Workspace${tabs.length ? ` · ${tabs.length}` : ''}` : p === 'timeline' ? 'Timeline' : p === 'search' ? 'Search' : 'Handoffs'}
               </button>
             ))}
           </nav>
@@ -190,6 +197,7 @@ export default function App() {
         <main className="page">
           {page === 'board' && <Board />}
           {page === 'timeline' && <Timeline />}
+          {page === 'search' && <Search />}
           {page === 'handoffs' && <Handoffs />}
           {/* Workspace stays mounted so terminals keep their screen while you look elsewhere. */}
           <div className="page-ws" hidden={page !== 'workspace'}><Workspace /></div>
@@ -197,7 +205,8 @@ export default function App() {
 
         <Palette open={palette} setOpen={setPalette} sessions={data.sessions} projects={data.projects} home={home}
           handoffs={handoffs?.items ?? []} onHandoff={(h) => ctx.openHandoff(h)}
-          onSession={openSession} onProject={openProject}
+          onSession={(s) => openSession(s)} onProject={openProject}
+          onFullText={(q) => { setSearchQuery(q); setPage('search'); }}
           onAction={(a) => (a === 'shell' ? ctx.shellHere(null) : setPage(a))}
           onSeeAll={(q) => { setTreeFilter(q); setPage('workspace'); }} />
 
