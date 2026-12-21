@@ -42,7 +42,8 @@ export function buildHandoff(s, { events = null, summary = null } = {}) {
 
   const files = (s.filesTouched || []).slice(0, 40);
   if (files.length) {
-    const rel = (f) => (s.cwd && f.startsWith(s.cwd + path.sep) ? path.relative(s.cwd, f) : f);
+    // Either separator: a remote (POSIX) session can be shown on Windows and vice versa.
+    const rel = (f) => (s.cwd && (f.startsWith(s.cwd + '/') || f.startsWith(s.cwd + '\\')) ? f.slice(s.cwd.length + 1) : f);
     out.push('## Files changed', '', files.map((f) => `- \`${rel(f)}\``).join('\n'));
     if ((s.filesTouched || []).length > files.length) out.push(`- …and ${s.filesTouched.length - files.length} more`);
     out.push('');
