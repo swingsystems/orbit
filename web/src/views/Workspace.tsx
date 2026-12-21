@@ -7,6 +7,8 @@ import { InfoTip } from '../components/InfoTip';
 import { TermView } from '../components/TerminalDock';
 import { SessionPane } from './SessionPane';
 import { FolderToolkit } from '../components/FolderToolkit';
+import { bytes as archBytes } from '../components/Archive';
+import { ExportHandoff } from '../components/ExportHandoff';
 import { ORIGIN_LABEL, ago, compact, duration, sessionMatches, status, tildify, usd, when } from '../util';
 
 const PER_PROJECT = 6;
@@ -199,7 +201,7 @@ function ProjectPane({ cwd }: { cwd: string }) {
             <tr key={s.key} onClick={() => o.openSession(s)}>
               <td><Dot s={s} /></td>
               <td className="stitle"><Clip text={s.displayTitle} /></td>
-              <td><OriginTag o={s.origin} /></td>
+              <td><OriginTag o={s.origin} machine={s.machine} /></td>
               <td className="dim">{ago(s.lastActiveAt)}</td>
               <td className="num">{s.prompts || s.userTurns || '—'}</td>
               <td className="num">{usd(s.costUSD)}</td>
@@ -215,6 +217,7 @@ function ProjectPane({ cwd }: { cwd: string }) {
 function InfoPanel({ s, d, projectCwd }: { s?: Session; d?: SessionDetail; projectCwd: string | null }) {
   const o = useOrbit();
   const [copied, setCopied] = useState('');
+  const [exporting, setExporting] = useState(false);
   const copy = (k: string, t: string) => navigator.clipboard?.writeText(t).then(() => { setCopied(k); setTimeout(() => setCopied(''), 1200); });
 
   if (!s) {
@@ -239,14 +242,20 @@ function InfoPanel({ s, d, projectCwd }: { s?: Session; d?: SessionDetail; proje
     );
   }
   const st = status(s);
-  const cmd = `cd ${JSON.stringify(s.cwd ?? '~')} && claude --resume ${s.id}`;
+  // Deleted by Claude Code: the command puts it back from Orbit's archive first.
+  const pre = s.archive?.state === 'only' ? `orbit restore ${s.id} && ` : '';
+  // Remote: the same command, run on that machine over ssh.
+  const host = s.machine ? o.data.machines?.find((m) => m.name === s.machine)?.host ?? s.machine : null;
+  const inner = `${pre}cd ${JSON.stringify(host ? s.remoteCwd ?? '~' : s.cwd ?? '~')} && claude --resume ${s.id}`;
+  const cmd = host ? `ssh -t ${host} '${inner.replace(/'/g, `'\\''`)}'` : inner;
   return (
     <aside className="info-panel">
       <p className="eyebrow"><Dot s={s} /> {st === 'busy' ? 'Working now' : st === 'idle' ? 'Waiting for you' : 'Ended'} · {ORIGIN_LABEL[s.origin]}</p>
       <Clip as="h3" text={s.displayTitle} lines={4} />
       <p className="mono dim wrap">{tildify(s.cwd, o.home)}{s.gitBranch && <span className="branch"> ⎇ {s.gitBranch}</span>}</p>
       <div className="info-actions">
-        {s.resumable && <button className="primary" disabled={!o.canTerm} onClick={() => o.resume(s)}>Resume in terminal</button>}
+        {s.resumable && <button className="primary" disabled={!o.canTerm} onClick={() => o.resume(s)}>{s.archive?.state === 'only' ? 'Restore and resume' : 'Resume in terminal'}</button>}
+        {s.archive?.state === 'only' && <p className="note">Claude Code deleted this transcript. Orbit kept a copy and puts it back when you resume.</p>}
         {!s.resumable && <p className="note">{s.origin === 'desktop' ? 'Continue this one in the Claude Desktop app.' : s.cwdExists ? 'Transcript deleted by Claude Code. Start fresh with context instead:' : 'Folder no longer exists.'}</p>}
         {s.cwdExists && <button disabled={!o.canTerm} onClick={() => o.newHere(s.cwd, handoffPrompt(s))}>New session with this context</button>}
         <div className="row-actions">
@@ -254,7 +263,9 @@ function InfoPanel({ s, d, projectCwd }: { s?: Session; d?: SessionDetail; proje
           {s.cwdExists && <button className="small ghost" onClick={() => o.reveal(s.cwd!)}>Folder</button>}
           {s.desktop?.outputsDir && <button className="small ghost" onClick={() => o.reveal(s.desktop!.outputsDir!)}>Outputs</button>}
           {s.cwd && <button className="small ghost" onClick={() => o.openProject(s.cwd)}>All in folder</button>}
+          {!s.machine && <button className="small ghost" onClick={() => setExporting(true)} title="Write this session up as a handoff note">Handoff note</button>}
         </div>
+        {exporting && <ExportHandoff s={s} onClose={() => setExporting(false)} />}
       </div>
       <dl className="kv">
         <dt>Started</dt><dd>{when(s.startedAt)}</dd>
@@ -266,6 +277,7 @@ function InfoPanel({ s, d, projectCwd }: { s?: Session; d?: SessionDetail; proje
         <dt>Tokens in</dt><dd>{s.tokens ? compact(s.tokens.input + s.tokens.cacheRead + s.tokens.cacheWrite) : '—'}</dd>
         <dt>Tokens out</dt><dd>{compact(s.tokens?.output)}</dd>
         {s.linesAdded != null && <><dt>Lines</dt><dd><span className="add">+{s.linesAdded}</span> <span className="del">−{s.linesRemoved}</span></dd></>}
+        {s.archive && <><dt>Archive</dt><dd>{s.archive.state === 'only' ? 'Only copy' : 'Backed up'} · {archBytes(s.archive.gzBytes)}</dd></>}
         <dt>Files edited</dt><dd>{d?.filesTouched?.length ?? s.filesTouchedCount ?? 0}</dd>
         {s.version && <><dt>Claude Code</dt><dd className="mono">{s.version}</dd></>}
       </dl>
@@ -276,7 +288,7 @@ function InfoPanel({ s, d, projectCwd }: { s?: Session; d?: SessionDetail; proje
       {s.resumable && (
         <div className="copyrow">
           <span className="eyebrow">Resume from any terminal</span>
-          <button className="copy mono" onClick={() => copy('cmd', cmd)} title="Copies the full command">{copied === 'cmd' ? 'Copied' : `cd ${JSON.stringify(tildify(s.cwd, o.home))} && claude --resume ${s.id}`}</button>
+          <button className="copy mono" onClick={() => copy('cmd', cmd)} title="Copies the full command">{copied === 'cmd' ? 'Copied' : host ? cmd : `${pre}cd ${JSON.stringify(tildify(s.cwd, o.home))} && claude --resume ${s.id}`}</button>
         </div>
       )}
       <HandoffList cwd={s.cwd} />

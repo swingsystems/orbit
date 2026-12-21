@@ -12,7 +12,9 @@ describe('demo mode', () => {
     try {
       const st = await new Indexer().refresh();
       expect(st.sources.claudeDirs).toEqual([d.claude]);
-      expect(st.sessions.filter((s) => s.origin === 'cli').length).toBe(14);
+      expect(st.sessions.filter((s) => s.origin === 'cli').length).toBe(16);
+      // Older than 30 days: "deleted by Claude Code", kept only in Orbit's archive.
+      expect(st.sessions.filter((s) => s.origin === 'cli' && !s.transcript).length).toBe(2);
       expect(st.sessions.filter((s) => s.origin === 'desktop').length).toBe(3);
       expect(st.sessions.filter((s) => s.live).length).toBeGreaterThanOrEqual(1);
       expect(st.sessions.every((s) => !s.cwd || s.cwd.startsWith(d.home))).toBe(true);

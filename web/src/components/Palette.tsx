@@ -3,7 +3,7 @@ import type { Handoff, Project, Session } from '../api';
 import { ORIGIN_LABEL, ago, sessionMatches, status, tildify } from '../util';
 
 type Item =
-  | { kind: 'action'; id: 'board' | 'workspace' | 'timeline' | 'search' | 'handoffs' | 'toolkit' | 'shell'; label: string; hint: string }
+  | { kind: 'action'; id: 'board' | 'workspace' | 'timeline' | 'search' | 'handoffs' | 'toolkit' | 'agents' | 'memory' | 'shell' | 'archive' | 'machines'; label: string; hint: string }
   | { kind: 'folder'; p: Project }
   | { kind: 'session'; s: Session }
   | { kind: 'handoff'; h: Handoff }
@@ -16,8 +16,12 @@ const ACTIONS: Extract<Item, { kind: 'action' }>[] = [
   { kind: 'action', id: 'timeline', label: 'Go to Timeline', hint: 'G T' },
   { kind: 'action', id: 'search', label: 'Go to Search', hint: '/' },
   { kind: 'action', id: 'handoffs', label: 'Go to Handoffs', hint: 'G H' },
+  { kind: 'action', id: 'agents', label: 'Go to Agents (background and cloud sessions)', hint: 'G A' },
+  { kind: 'action', id: 'memory', label: 'Go to Memory (what Claude remembers, CLAUDE.md)', hint: 'G M' },
   { kind: 'action', id: 'toolkit', label: 'Go to Toolkit (plugins, skills, MCP, connectors)', hint: 'G K' },
   { kind: 'action', id: 'shell', label: 'New shell', hint: '' },
+  { kind: 'action', id: 'machines', label: 'Machines: sessions from other computers over ssh', hint: '' },
+  { kind: 'action', id: 'archive', label: 'Transcript archive: back up and restore', hint: '' },
 ];
 const TOP_SESSIONS = 8;
 
@@ -30,7 +34,7 @@ export function Palette({
 }: {
   open: boolean; setOpen: (v: boolean) => void; sessions: Session[]; projects: Project[]; home?: string;
   onSession: (s: Session) => void; onProject: (p: Project) => void;
-  onAction: (a: 'board' | 'workspace' | 'timeline' | 'search' | 'handoffs' | 'toolkit' | 'shell') => void; onSeeAll: (q: string) => void;
+  onAction: (a: 'board' | 'workspace' | 'timeline' | 'search' | 'handoffs' | 'toolkit' | 'agents' | 'memory' | 'shell' | 'archive' | 'machines') => void; onSeeAll: (q: string) => void;
   handoffs: Handoff[]; onHandoff: (h: Handoff) => void; onFullText: (q: string) => void;
 }) {
   const [q, setQ] = useState('');

@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import readline from 'node:readline';
+import zlib from 'node:zlib';
 
 // Records we never need for listing; they are huge (full API payloads).
 const SKIP = /^\{"type":"(api-request|api-request-blob|api-request-shape|file-history-snapshot|file-history-delta)"/;
@@ -11,11 +12,16 @@ const SKIP = /^\{"type":"(api-request|api-request-blob|api-request-shape|file-hi
 export async function eachLine(file, fn, { skipHeavy = true } = {}) {
   let stream;
   try {
-    stream = fs.createReadStream(file, { encoding: 'utf8' });
+    stream = fs.createReadStream(file);
   } catch {
     return;
   }
-  const rl = readline.createInterface({ input: stream, crlfDelay: Infinity });
+  // Archived transcripts are Brotli (.br) or gzip (.gz); a corrupt one ends the read like a vanished file.
+  let input = stream;
+  const unzip = file.endsWith('.br') ? zlib.createBrotliDecompress() : file.endsWith('.gz') ? zlib.createGunzip() : null;
+  if (unzip) { input = stream.pipe(unzip); input.on('error', () => input.destroy()); }
+  input.setEncoding('utf8');
+  const rl = readline.createInterface({ input, crlfDelay: Infinity });
   try {
     for await (const line of rl) {
       if (!line || line[0] !== '{') continue;
@@ -29,6 +35,7 @@ export async function eachLine(file, fn, { skipHeavy = true } = {}) {
   } finally {
     rl.close();
     stream.destroy();
+    if (input !== stream) input.destroy();
   }
 }
 

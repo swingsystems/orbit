@@ -6,6 +6,8 @@ import { Clip } from '../components/Clip';
 import { InfoTip } from '../components/InfoTip';
 import { ORIGIN_LABEL, ago, tildify, usd } from '../util';
 import { api } from '../api';
+import { ArchiveStrip } from '../components/Archive';
+import { MachinesStrip } from '../components/Machines';
 
 type Sort = 'recent' | 'active' | 'cost' | 'name';
 const WEEK = 7 * 86400000;
@@ -62,11 +64,14 @@ export function Board() {
         <section className="notice">
           <div>
             <strong>Claude Code deletes transcripts after {data.retention.days} days.</strong>
-            <span> {lost} of your older sessions can no longer be resumed or read.</span>
+            <span> {lost ? `${lost} of your older sessions can no longer be resumed or read. ` : ''}{data.archive?.enabled ? 'Orbit now keeps a compressed copy of every transcript, so nothing else will be lost.' : ''}</span>
           </div>
           <button className="primary small" onClick={keepLonger}>Keep for 1 year</button>
         </section>
       )}
+
+      <ArchiveStrip />
+      <MachinesStrip />
 
       {data.compat && !data.compat.ok && (
         <section className="notice soft">

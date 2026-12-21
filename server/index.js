@@ -18,14 +18,25 @@ import { readHandoffContent } from './sources/handoffs.js';
 import { claudeDirs } from './config.js';
 import { readAccount } from './sources/account.js';
 import { readToolkit, McpStatus } from './sources/toolkit.js';
+import { Archive } from './archive.js';
+import { buildHandoff, handoffFileName, saveHandoff } from './export.js';
+import { readJobs, runClaude, JobStatus, JOB_ID } from './sources/jobs.js';
+import { readMemory, readMemoryFile, memoryMeta } from './sources/memory.js';
+import { Remotes } from './remote.js';
+import { readConfig, writeConfig } from './sources/handoffs.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const webDir = path.join(here, '..', 'dist', 'web');
 const REFRESH_MS = 4000;
+const ARCHIVE_MS = 10 * 60 * 1000;
 
 export async function startServer({ port = 4777, openBrowser = true } = {}) {
   const auth = new Auth();
-  const indexer = new Indexer();
+  const archive = new Archive();
+  const indexer = new Indexer(archive);
+  const remotes = new Remotes();
+  /** A session from this computer or from a remote machine. */
+  const getSession = (key) => indexer.get(String(key || '')) || remotes.find(String(key || ''));
   const terms = new TermManager();
   await indexer.refresh();
   const handoffs = new HandoffIndex(indexer);
@@ -33,6 +44,7 @@ export async function startServer({ port = 4777, openBrowser = true } = {}) {
   const summaries = new Summarizer(indexer);
   const search = new SearchIndex(indexer, handoffs, summaries);
   summaries.onChange = () => { search.builtAt = 0; };
+  archive.onChange = () => { indexer.refresh().then(() => { search.builtAt = 0; }).catch(() => {}); };
   search.refresh();
 
   const app = Fastify({ logger: false, bodyLimit: 1024 * 1024 });
@@ -68,20 +80,117 @@ export async function startServer({ port = 4777, openBrowser = true } = {}) {
   // ---- data ---------------------------------------------------------------
   app.get('/api/index', async () => ({
     ...indexer.state,
+    ...mergeRemote(indexer.state, remotes),
+    machines: remotes.status(),
     terminal: { available: ptyAvailable(), error: ptyLoadError(), claude: !!which('claude') },
     retention: readRetention(),
     demo: !!process.env.ORBIT_DEMO,
     headlines: summaries.headlines(),
+    archive: archive.status(),
     account: claudeDirs()[0] ? readAccount(claudeDirs()[0]) : null,
     home: process.env.ORBIT_DISPLAY_HOME || os.homedir(),
   }));
 
   app.get('/api/session', async (req, reply) => {
-    const s = indexer.get(String(req.query.key || ''));
+    const s = getSession(req.query.key);
     if (!s) return reply.code(404).send({ error: 'Session not found' });
+    if (s.machine) {
+      try { return await remotes.detail(s); } catch (e) { return reply.code(502).send({ error: `Couldn't read it from ${s.machine}: ${e.message}` }); }
+    }
     const events = s.transcript ? await loadTranscriptEvents(s.transcript) : null;
     const { configDir, ...rest } = s;
     return { ...rest, transcript: !!s.transcript, transcriptPath: s.transcript, events, summary: summaries.get(s) };
+  });
+
+  // ---- export a session as a handoff note -----------------------------------------
+  const handoffFor = async (key) => {
+    const s = indexer.get(String(key || ''));
+    if (!s) return null;
+    const events = s.transcript ? await loadTranscriptEvents(s.transcript) : null;
+    return { s, markdown: buildHandoff(s, { events, summary: summaries.get(s) }) };
+  };
+  app.get('/api/session/handoff', async (req, reply) => {
+    const h = await handoffFor(req.query.key);
+    if (!h) return reply.code(404).send({ error: 'Session not found' });
+    return { markdown: h.markdown, fileName: handoffFileName(h.s), folder: h.s.cwdExists ? h.s.cwd : null };
+  });
+  app.post('/api/session/handoff', async (req, reply) => {
+    const h = await handoffFor(req.body && req.body.key);
+    if (!h) return reply.code(404).send({ error: 'Session not found' });
+    if (!h.s.cwdExists || !knownFolder(indexer, h.s.cwd)) return reply.code(400).send({ error: 'The session\'s folder no longer exists' });
+    try {
+      const file = saveHandoff(h.s.cwd, handoffFileName(h.s), h.markdown);
+      handoffs.scan();
+      return { path: file };
+    } catch (e) { return reply.code(500).send({ error: e.message }); }
+  });
+
+  // ---- background jobs ----------------------------------------------------------
+  const jobStatus = new JobStatus();
+  const allJobs = (opts) => claudeDirs().flatMap((d) => readJobs(d, opts));
+  const findJob = (id) => (JOB_ID.test(String(id)) ? allJobs({ timeline: true }).find((j) => j.id === id) : null);
+  const jobView = (j, live) => {
+    const { configDir, ...rest } = j;
+    const sess = j.sessionId ? indexer.get(j.sessionId) : null;
+    return { ...rest, live: live[j.id] || null, sessionKey: sess ? sess.key : null };
+  };
+  app.get('/api/jobs', async (req) => {
+    const live = req.query.fresh ? await jobStatus.get(0) : await jobStatus.get();
+    return { jobs: allJobs().map((j) => jobView(j, live)), available: !!which('claude') };
+  });
+  app.get('/api/job', async (req, reply) => {
+    const j = findJob(req.query.id);
+    if (!j) return reply.code(404).send({ error: 'Background session not found' });
+    return jobView(j, await jobStatus.get());
+  });
+  app.post('/api/jobs/:id/:action', async (req, reply) => {
+    const j = findJob(req.params.id);
+    if (!j) return reply.code(404).send({ error: 'Background session not found' });
+    const action = req.params.action;
+    try {
+      if (action === 'logs') return { text: (await runClaude(['logs', j.id])).slice(-60000) };
+      if (action === 'stop') { await runClaude(['stop', j.id]); jobStatus.invalidate(); return { ok: true }; }
+      if (action === 'rm') { await runClaude(['rm', j.id]); jobStatus.invalidate(); return { ok: true }; }
+      return reply.code(400).send({ error: 'Unknown action' });
+    } catch (e) { return reply.code(500).send({ error: e.message }); }
+  });
+  app.post('/api/jobs', async (req, reply) => {
+    const { cwd, prompt } = req.body || {};
+    if (typeof prompt !== 'string' || !prompt.trim()) return reply.code(400).send({ error: 'Say what the background session should do' });
+    if (cwd && !knownFolder(indexer, cwd)) return reply.code(400).send({ error: 'Unknown folder' });
+    try {
+      const out = await runClaude(['--bg', prompt.slice(0, 8000)], { cwd: cwd || os.homedir(), timeout: 60000 });
+      jobStatus.invalidate();
+      return { ok: true, output: out.trim().slice(0, 2000) };
+    } catch (e) { return reply.code(500).send({ error: e.message }); }
+  });
+
+  // ---- remote machines -------------------------------------------------------------
+  app.get('/api/machines', async () => remotes.status());
+  app.post('/api/machines', async (req, reply) => {
+    try { remotes.add(req.body || {}); return remotes.status(); } catch (e) { return reply.code(400).send({ error: e.message }); }
+  });
+  app.post('/api/machines/:name/refresh', async (req) => { await remotes.refresh(req.params.name).catch(() => {}); return remotes.status(); });
+  app.delete('/api/machines/:name', async (req) => { remotes.remove(req.params.name); return remotes.status(); });
+
+  // ---- cloud sessions (claude.ai/code) -------------------------------------------------
+  app.get('/api/cloud', async () => ({ recent: (readConfig().cloud || []).slice(0, 30), claude: !!which('claude') }));
+
+  // ---- memory ----------------------------------------------------------------------
+  const memory = () => {
+    const enc = new Map();
+    for (const s of indexer.byKey.values()) if (s.transcript && s.cwd && s.cwdConfidence === 'high') enc.set(path.basename(path.dirname(s.transcript)), s.cwd);
+    return readMemory(claudeDirs(), indexer.state.projects.map((p) => p.cwd).filter(Boolean), enc);
+  };
+  app.get('/api/memory', async () => {
+    const { groups } = memory();
+    return { groups: groups.map(({ dir, ...g }) => g) };
+  });
+  app.get('/api/memory/file', async (req, reply) => {
+    const f = memory().files.find((x) => x.id === String(req.query.id || ''));
+    const text = f ? readMemoryFile(f.path) : null;
+    if (text == null) return reply.code(404).send({ error: 'File not found or too large to show' });
+    return { ...f, body: f.kind === 'memory' ? memoryMeta(text).body : text };
   });
 
   // ---- search ---------------------------------------------------------------
@@ -125,6 +234,22 @@ export async function startServer({ port = 4777, openBrowser = true } = {}) {
   });
   app.post('/api/summaries/cancel', async () => { summaries.cancel(); return summaries.status(); });
 
+  // ---- archive -------------------------------------------------------------
+  app.get('/api/archive', async () => archive.status());
+  app.post('/api/archive/settings', async (req) => { const r = archive.configure(req.body || {}); if (r.enabled) archive.sync(); return archive.status(); });
+  app.post('/api/archive/sync', async () => archive.sync({ force: true }));
+  app.post('/api/archive/restore', async (req, reply) => {
+    const b = req.body || {};
+    try {
+      if (b.all) { const r = await archive.restoreAll(); await indexer.refresh(); return r; }
+      const s = indexer.get(String(b.key || ''));
+      if (!s || !s.archive) return reply.code(404).send({ error: 'This session is not in the archive' });
+      const r = await archive.restore(s.id, s.configDir || undefined);
+      await indexer.refresh();
+      return r;
+    } catch (e) { return reply.code(500).send({ error: e.message }); }
+  });
+
   // ---- handoffs ------------------------------------------------------------
   app.get('/api/handoffs', async () => handoffs.state());
 
@@ -152,8 +277,14 @@ export async function startServer({ port = 4777, openBrowser = true } = {}) {
     const { mode, key, cwd, prompt } = req.body || {};
     try {
       if (mode === 'resume') {
-        const s = indexer.get(String(key));
+        const s = getSession(key);
+        if (s && s.machine) {
+          if (!s.resumable) return reply.code(400).send({ error: 'This session cannot be resumed.' });
+          return terms.create({ mode: 'ssh', args: remotes.resumeArgs(s), title: `${s.machine} · ${shortTitle(s)}` });
+        }
         if (!s || !s.resumable) return reply.code(400).send({ error: 'This session cannot be resumed (transcript gone or folder missing).' });
+        // Deleted by Claude Code but kept by Orbit: put it back first, then resume as usual.
+        if (s.archive?.state === 'only') { await archive.restore(s.id, s.configDir || undefined); await indexer.refresh(); }
         return terms.create({ mode, sessionId: s.id, cwd: s.cwd, title: shortTitle(s) });
       }
       if (mode === 'handoff') {
@@ -164,6 +295,26 @@ export async function startServer({ port = 4777, openBrowser = true } = {}) {
         const prompt = `Read the handoff note at ${JSON.stringify(rel)} and continue the work it describes. `
           + 'Start by summarizing where things stand and the next steps in a few lines, then ask me which to do first.';
         return terms.create({ mode: 'new', cwd: dir, prompt, title: `handoff · ${path.basename(dir)}` });
+      }
+      if (mode === 'cloud') {
+        const { action, ref, prompt: desc } = req.body;
+        let args, title;
+        if (action === 'new') {
+          if (typeof desc !== 'string' || !desc.trim()) return reply.code(400).send({ error: 'Describe the task for the cloud session' });
+          args = ['--cloud', desc.slice(0, 4000)]; title = `cloud · ${desc.slice(0, 20)}`;
+        } else if (action === 'attach' || action === 'teleport') {
+          const r = cloudRef(ref);
+          if (!r) return reply.code(400).send({ error: 'Paste a claude.ai/code link or a session id' });
+          args = action === 'attach' ? ['--cloud', r] : ['--teleport', r]; title = `${action === 'attach' ? 'cloud' : 'teleport'} · ${r.slice(-8)}`;
+        } else return reply.code(400).send({ error: 'Unknown cloud action' });
+        if (cwd && !knownFolder(indexer, cwd)) return reply.code(400).send({ error: 'Unknown folder' });
+        rememberCloud({ action, ref: action === 'new' ? null : cloudRef(ref), title: action === 'new' ? desc.slice(0, 200) : null, cwd: cwd || null });
+        return terms.create({ mode: 'claude', cwd, args, title });
+      }
+      if (mode === 'attach') {
+        const j = findJob(req.body.id);
+        if (!j) return reply.code(400).send({ error: 'Unknown background session' });
+        return terms.create({ mode: 'claude', cwd: j.cwd, args: ['attach', j.id], title: `bg · ${(j.name || j.id).slice(0, 24)}` });
       }
       if (mode === 'new' || mode === 'shell') {
         if (cwd && !knownFolder(indexer, cwd)) return reply.code(400).send({ error: 'Unknown folder' });
@@ -188,8 +339,10 @@ export async function startServer({ port = 4777, openBrowser = true } = {}) {
   app.post('/api/reveal', async (req, reply) => {
     const hid = req.body && req.body.handoff;
     const h = hid ? handoffs.get(String(hid)) : null;
-    const p = h ? h.dir : req.body && req.body.path;
-    if (typeof p !== 'string' || (!h && !knownFolder(indexer, p)) || !fs.existsSync(p)) return reply.code(400).send({ error: 'Unknown folder' });
+    const mid = req.body && req.body.memory;
+    const mf = mid ? memory().files.find((x) => x.id === String(mid)) : null;
+    const p = h ? h.dir : mf ? path.dirname(mf.path) : req.body && req.body.path;
+    if (typeof p !== 'string' || (!h && !mf && !knownFolder(indexer, p)) || !fs.existsSync(p)) return reply.code(400).send({ error: 'Unknown folder' });
     await open(p);
     return { ok: true };
   });
@@ -220,7 +373,10 @@ export async function startServer({ port = 4777, openBrowser = true } = {}) {
   auth.setPort(bound);
 
   const timer = setInterval(() => indexer.refresh().then(() => handoffs.link()).catch(() => {}), REFRESH_MS);
-  const shutdown = () => { clearInterval(timer); terms.closeAll(); app.close().finally(() => process.exit(0)); };
+  archive.sync().catch(() => {});
+  remotes.start();
+  const archTimer = setInterval(() => archive.sync().catch(() => {}), ARCHIVE_MS);
+  const shutdown = () => { clearInterval(timer); clearInterval(archTimer); remotes.stop(); terms.closeAll(); app.close().finally(() => process.exit(0)); };
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
 
@@ -231,6 +387,27 @@ export async function startServer({ port = 4777, openBrowser = true } = {}) {
   console.log(`\n  Sign-in link (one use): ${url}\n`);
   if (openBrowser) open(url).catch(() => {});
   return { app, port: bound, auth };
+}
+
+/** Local + remote sessions and folders in one list, newest first, live first. */
+function mergeRemote(state, remotes) {
+  const rs = remotes.sessions();
+  if (!rs.length) return {};
+  const sessions = [...state.sessions, ...rs].sort((a, b) => (b.live ? 1 : 0) - (a.live ? 1 : 0) || b.lastActiveAt - a.lastActiveAt);
+  return { sessions, projects: [...state.projects, ...remotes.projects()] };
+}
+
+/** A claude.ai/code URL or a bare cloud session id. */
+function cloudRef(ref) {
+  const s = String(ref || '').trim();
+  if (/^https:\/\/claude\.ai\/code\/[A-Za-z0-9_/-]{4,200}$/.test(s)) return s;
+  if (/^[A-Za-z0-9_-]{6,100}$/.test(s)) return s;
+  return null;
+}
+
+function rememberCloud(item) {
+  const list = (readConfig().cloud || []).filter((x) => !(item.ref && x.ref === item.ref));
+  writeConfig({ cloud: [{ ...item, at: Date.now() }, ...list].slice(0, 30) });
 }
 
 function knownFolder(indexer, p) {

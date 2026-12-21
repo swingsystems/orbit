@@ -9,8 +9,8 @@ export function Dot({ s }: { s: Session }) {
   return <span className={`dot ${st}`} title={st === 'busy' ? 'Working' : st === 'idle' ? 'Waiting for you' : 'Ended'} />;
 }
 
-export function OriginTag({ o }: { o: Origin }) {
-  return <span className={`otag o-${o}`}>{ORIGIN_LABEL[o]}</span>;
+export function OriginTag({ o, machine }: { o: Origin; machine?: string }) {
+  return <>{machine && <span className="otag o-remote" title={`On ${machine}, over ssh`}>{machine}</span>}<span className={`otag o-${o}`}>{ORIGIN_LABEL[o]}</span></>;
 }
 
 /** 30-day activity bars. Height = prompts that day, last bar = today. */
@@ -36,12 +36,12 @@ export function SessionTip({ s }: { s: Session }) {
       <dl className="tipfacts">
         <dt>Started</dt><dd>{when(s.startedAt)}</dd>
         <dt>Last active</dt><dd>{when(s.lastActiveAt)} · {ago(s.lastActiveAt)}</dd>
-        <dt>From</dt><dd>{ORIGIN_LABEL[s.origin]}{s.live ? ` · pid ${s.live.pid}` : ''}</dd>
+        <dt>From</dt><dd>{ORIGIN_LABEL[s.origin]}{s.machine ? ` on ${s.machine}` : ''}{s.live ? ` · pid ${s.live.pid}` : ''}</dd>
         {s.model && <><dt>Model</dt><dd>{s.model.replace(/^claude-/, '')}</dd></>}
         {s.gitBranch && <><dt>Branch</dt><dd>{s.gitBranch}</dd></>}
         {s.tokens && <><dt>Tokens</dt><dd>{compact(s.tokens.input + s.tokens.cacheRead + s.tokens.cacheWrite)} in · {compact(s.tokens.output)} out</dd></>}
         {s.costUSD != null && <><dt>Cost</dt><dd>{usd(s.costUSD)}</dd></>}
-        <dt>Resume</dt><dd>{s.resumable ? 'Yes' : s.origin === 'desktop' ? 'In Desktop app' : 'Transcript deleted'}</dd>
+        <dt>Resume</dt><dd>{s.resumable ? (s.archive?.state === 'only' ? 'Yes, from Orbit\'s archive' : 'Yes') : s.origin === 'desktop' ? 'In Desktop app' : 'Transcript deleted'}</dd>
       </dl>
       {headline(s) && <p className="tiphl">✦ {headline(s)}</p>}
       {s.firstPrompt && <p className="tipq">“{s.firstPrompt.slice(0, 240)}{s.firstPrompt.length > 240 ? '…' : ''}”</p>}
@@ -59,7 +59,7 @@ export function SessionCard({ s, variant = 'normal' }: { s: Session; variant?: '
       <header>
         <Dot s={s} />
         <span className="scard-state">{st === 'busy' ? `Working · ${ago(s.live!.updatedAt || s.lastActiveAt)}` : st === 'idle' ? 'Waiting for you' : ago(s.lastActiveAt)}</span>
-        <OriginTag o={s.origin} />
+        <OriginTag o={s.origin} machine={s.machine} />
         <span className="grow" />
         <span onClick={(e) => e.stopPropagation()}><InfoTip onOpen={() => o.openSession(s)}><SessionTip s={s} /></InfoTip></span>
       </header>

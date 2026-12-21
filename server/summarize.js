@@ -65,6 +65,8 @@ export function parseSummary(text) {
 
 /** What a summary was made from; when it changes, the summary is stale. */
 function signature(s) {
+  // An archived-only session keeps the signature of the transcript it was copied from.
+  if (s.archive?.state === 'only') return `t:${s.archive.bytes}:${s.archive.mtime}`;
   if (s.transcript) {
     const st = fs.statSync(s.transcript, { throwIfNoEntry: false });
     return st ? `t:${st.size}:${Math.floor(st.mtimeMs)}` : 'gone';

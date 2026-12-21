@@ -141,7 +141,7 @@ function Result({ g, i, on, terms, s, note, onOpen, onHover }: {
         {s ? <Dot s={s} /> : <span className="sr-ico" aria-hidden>{note?.kind === 'plan' ? '◇' : '⇄'}</span>}
         <Clip className="sr-title" text={title} />
         <span className="sr-folder mono" title={g.cwd ?? ''}>{folder}</span>
-        {s && <OriginTag o={s.origin} />}
+        {s && <OriginTag o={s.origin} machine={s.machine} />}
         <span className="sr-when" title={when(g.lastTs)}>{ago(g.lastTs)}</span>
         {s?.resumable && o.canTerm && <button className="ghost small sr-resume" onClick={(e) => { e.stopPropagation(); o.resume(s); }}>Resume</button>}
         <span className="sr-count" title={`${g.count} ${g.count === 1 ? 'match' : 'matches'}`}>{g.count}</span>

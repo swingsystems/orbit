@@ -15,11 +15,36 @@ export interface Session {
   live: Live | null; desktop: { archived: boolean; folders: string[]; outputsDir: string | null } | null;
   filesTouchedCount?: number;
   activeHours?: number[];
+  archive?: { state: 'copy' | 'only'; at: number; bytes: number; gzBytes: number; files: number } | null;
+  machine?: string; remoteCwd?: string | null;
+}
+export interface Machine {
+  name: string; host: string; command: string; checking: boolean; ok: boolean | null; error: string | null; at: number; sessions: number;
+  machine: { hostname: string; platform: string; version: string } | null;
+}
+export type JobState = 'working' | 'blocked' | 'done' | 'failed' | 'stopped' | string;
+export interface Job {
+  id: string; name: string | null; intent: string | null; state: JobState; live: JobState | null; detail: string | null; needs: string | null;
+  suggestedReply: string | null; tokens: number | null; sessionId: string | null; sessionKey: string | null; cwd: string | null;
+  createdAt: number; updatedAt: number; backend: string | null; version: string | null; tasks: number;
+  timeline?: { at: number; state: string | null; detail: string | null; text: string | null }[];
+}
+export interface MemFile {
+  id: string; path: string; file: string; size: number; mtime: number; name: string | null; description: string | null; type: string | null;
+  kind: 'memory' | 'index' | 'instructions'; scope?: 'global' | 'project'; cwd?: string | null;
+}
+export interface MemGroup { key: string; cwd: string | null; label?: string; guessed?: boolean; instructions: MemFile[]; notes: MemFile[]; index: MemFile | null }
+export interface CloudItem { action: 'new' | 'attach' | 'teleport'; ref: string | null; title: string | null; cwd: string | null; at: number }
+export interface ArchiveStatus {
+  enabled: boolean; capMB: number; dir: string; running: boolean;
+  last: { at: number; copied: number; failed: number; ms: number; error: string | null; pruned: number };
+  sessions: number; onlyHere: number; files: number; bytes: number; originalBytes: number; prunedBefore: number;
 }
 
 export interface Project {
   cwd: string | null; name: string; exists: boolean; sessions: number; live: number;
   lastActiveAt: number; costUSD: number; origins: Record<string, number>; activity: number[];
+  machine?: string;
 }
 
 export interface Account {
@@ -50,6 +75,8 @@ export interface IndexData {
   headlines?: Record<string, string>;
   account?: Account | null;
   home?: string;
+  archive?: ArchiveStatus;
+  machines?: Machine[];
 }
 
 export interface TEvent { kind: 'user' | 'assistant' | 'tool_use' | 'tool_result'; ts: number; text?: string; name?: string; input?: string; error?: boolean }
@@ -99,7 +126,7 @@ export const api = {
   index: () => req<IndexData>('GET', '/api/index'),
   session: (key: string) => req<SessionDetail>('GET', `/api/session?key=${encodeURIComponent(key)}`),
   terminals: () => req<TermInfo[]>('GET', '/api/terminals'),
-  openTerminal: (b: { mode: 'resume' | 'new' | 'shell' | 'handoff'; key?: string; cwd?: string | null; prompt?: string; id?: string }) => req<TermInfo>('POST', '/api/terminals', b),
+  openTerminal: (b: { mode: 'resume' | 'new' | 'shell' | 'handoff' | 'attach' | 'cloud'; key?: string; cwd?: string | null; prompt?: string; id?: string; action?: 'new' | 'attach' | 'teleport'; ref?: string }) => req<TermInfo>('POST', '/api/terminals', b),
   closeTerminal: (id: string) => req('DELETE', `/api/terminals/${id}`),
   reveal: (path: string) => req('POST', '/api/reveal', { path }),
   revealHandoff: (id: string) => req('POST', '/api/reveal', { handoff: id }),
@@ -120,5 +147,24 @@ export const api = {
   cancelSummaries: () => req<SummaryStatus>('POST', '/api/summaries/cancel', {}),
   toolkit: () => req<Toolkit>('GET', '/api/toolkit'),
   checkToolkit: () => req<Toolkit['status']>('POST', '/api/toolkit/check', {}),
+  archive: () => req<ArchiveStatus>('GET', '/api/archive'),
+  archiveSettings: (b: { enabled?: boolean; capMB?: number }) => req<ArchiveStatus>('POST', '/api/archive/settings', b),
+  archiveNow: () => req<ArchiveStatus>('POST', '/api/archive/sync', {}),
+  restore: (key: string) => req<{ restored: number; skipped: number; path: string | null }>('POST', '/api/archive/restore', { key }),
+  restoreAll: () => req<{ sessions: number; files: number; failed: number }>('POST', '/api/archive/restore', { all: true }),
+  sessionHandoff: (key: string) => req<{ markdown: string; fileName: string; folder: string | null }>('GET', `/api/session/handoff?key=${encodeURIComponent(key)}`),
+  saveSessionHandoff: (key: string) => req<{ path: string }>('POST', '/api/session/handoff', { key }),
+  jobs: (fresh = false) => req<{ jobs: Job[]; available: boolean }>('GET', `/api/jobs${fresh ? '?fresh=1' : ''}`),
+  job: (id: string) => req<Job>('GET', `/api/job?id=${encodeURIComponent(id)}`),
+  jobAction: (id: string, action: 'logs' | 'stop' | 'rm') => req<{ ok?: boolean; text?: string }>('POST', `/api/jobs/${encodeURIComponent(id)}/${action}`, {}),
+  startJob: (b: { cwd: string | null; prompt: string }) => req<{ ok: boolean; output: string }>('POST', '/api/jobs', b),
+  memory: () => req<{ groups: MemGroup[] }>('GET', '/api/memory'),
+  memoryFile: (id: string) => req<MemFile & { body: string }>('GET', `/api/memory/file?id=${encodeURIComponent(id)}`),
+  revealMemory: (id: string) => req('POST', '/api/reveal', { memory: id }),
+  cloud: () => req<{ recent: CloudItem[]; claude: boolean }>('GET', '/api/cloud'),
+  machines: () => req<Machine[]>('GET', '/api/machines'),
+  addMachine: (b: { name: string; host: string; command: string }) => req<Machine[]>('POST', '/api/machines', b),
+  refreshMachine: (name: string) => req<Machine[]>('POST', `/api/machines/${encodeURIComponent(name)}/refresh`, {}),
+  removeMachine: (name: string) => req<Machine[]>('DELETE', `/api/machines/${encodeURIComponent(name)}`),
   setRetention: (days: number) => req<IndexData['retention'] & { backup: string }>('POST', '/api/retention', { days }),
 };

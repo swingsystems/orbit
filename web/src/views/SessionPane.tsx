@@ -3,6 +3,7 @@ import type { SessionDetail } from '../api';
 import { parseQuery, textMatches, when } from '../util';
 import { Highlight } from '../components/Highlight';
 import { SummaryCard } from '../components/Summaries';
+import { ArchivedBanner } from '../components/Archive';
 import { md } from '../md';
 
 type Mode = 'conversation' | 'prompts' | 'files';
@@ -56,7 +57,8 @@ export function SessionPane({ d, err, initialFind }: { d: SessionDetail | null; 
 
   return (
     <div className="spane">
-      <SummaryCard d={d} />
+      <ArchivedBanner s={d} />
+      {!d.machine && <SummaryCard d={d} />}
       <div className="spane-bar">
         <div className="seg">
           <button className={mode === 'conversation' ? 'on' : ''} disabled={!d.events?.length} onClick={() => setMode('conversation')}>Conversation{d.events ? ` · ${d.events.filter((e) => e.kind !== 'tool_result').length}` : ''}</button>

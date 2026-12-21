@@ -40,7 +40,7 @@ export function decodeProjectDir(name) {
 export async function summarizeTranscript(file) {
   const st = statSafe(file);
   const s = {
-    id: path.basename(file, '.jsonl'),
+    id: path.basename(file).replace(/\.jsonl(\.gz|\.br)?$/, ''),
     file,
     bytes: st ? st.size : 0,
     mtime: st ? st.mtimeMs : 0,

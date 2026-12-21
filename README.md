@@ -38,6 +38,7 @@ A project tree on the left, tabs in the middle — full conversations with searc
 
 - **Resume** any session that still has a transcript, in the right folder, in one click.
 - **New session here**, **Shell here**, or **New session with this context** (starts Claude with a summary of the old session).
+- **Handoff note**: turn any session into a markdown handoff (summary, done, decided, still open, files changed, recent prompts, Claude's last reply). Copy it, download it, or save it into the project; it shows up in Handoffs right away.
 - Terminals keep running while you look at other pages, and survive page reloads.
 
 ### Timeline
@@ -71,13 +72,36 @@ Everything Claude Code can use on this computer, in one place: **claude.ai conne
 
 Only names, descriptions, a server's host or program name reach the page — never env values, headers, tokens or full commands.
 
+### Agents
+**Background sessions** (`claude --bg`): what each one is doing, which ones need you and why, a timeline of what they did, and their recent output. Start a new one in any folder; **Attach**, **Stop** or **Delete** in one click. Live state comes from your own `claude agents`.
+
+**Cloud sessions** (claude.ai/code): start one with a task description, attach to one by link or id to watch and steer it, or **Teleport** it to this computer and continue locally. Claude Code keeps no local list of cloud sessions, so Orbit remembers the ones you open from it and links to claude.ai/code for the rest.
+
+### Memory
+What Claude remembers between sessions, per folder: auto-memory notes (with their type: about you, how to work, project, reference), the `MEMORY.md` index, and the `CLAUDE.md` instruction files it loads (global and per project). Read-only; filter, read, copy a path, or open the folder.
+
+### Machines
+Sessions from your other computers (a dev server, a second laptop) appear next to yours, tagged with the machine name. Orbit reads them over your own `ssh` by running `orbit export` there: install Orbit on that machine, make sure `ssh <host>` works with a key, then add it on the Board. **Resume** opens `ssh -t host` straight into `claude --resume` in the right folder. No server or open port on the other machine.
+
+### Archive
+Claude Code deletes transcripts after 30 days by default. Orbit keeps a compressed copy of every transcript, with its subagent and tool-result files, in `~/.orbit/archive` (Brotli, typically 3–5× smaller). Sessions Claude Code deleted stay readable and searchable in Orbit, marked *deleted by Claude Code, kept here*.
+
+**Restoring** puts the original files back where Claude Code looks, so `claude --resume` works again:
+
+- **Resume** any session, deleted or not. Orbit restores it first.
+- **Restore to Claude Code** in a session, or **Restore all** in the archive panel (Board → Archive → Manage).
+- From a terminal: `orbit restore <session-id>` or `orbit restore --all`.
+- On a new computer: copy `~/.orbit/archive` over, then run `orbit restore --all`.
+
+A restore never overwrites a file Claude Code already has. Backups run every 10 minutes while Orbit is open (or `orbit archive` any time), skip sessions you're actively typing in for a few minutes, and stay under a size limit you pick (default 2 GB; oldest sessions go first). Nothing leaves your computer.
+
 ### Everywhere
 - **⌘K** — jump to any session, folder, handoff or page. Live sessions first, matches highlighted. One more ↵ searches inside every conversation.
 - **ⓘ** on every session — hover for a quick card, click for everything.
 - **Notifications** when a session starts waiting for you (while Orbit is open).
 - **Your account** — who Claude Code is signed in as, your plan, and an estimate of the next billing date.
 - **Retention warning** — Claude Code deletes transcripts after 30 days by default. Orbit tells you and can raise it to a year (with a backup of your settings).
-- Dark and light themes, keyboard shortcuts (`/` search, `G B` board, `G W` workspace, `G T` timeline, `G S` search, `G H` handoffs, `G K` toolkit).
+- Dark and light themes, keyboard shortcuts (`/` search, `G B` board, `G W` workspace, `G T` timeline, `G S` search, `G H` handoffs, `G A` agents, `G M` memory, `G K` toolkit).
 
 ## Install
 
@@ -99,6 +123,9 @@ Orbit opens your browser with a one-time sign-in link. Run `orbit` again any tim
 | `--demo` | Generated sample data. Your real sessions are not read. Great for screenshots. |
 | `--no-open` | Don't open a browser; print the sign-in link instead. |
 | `--port=N` | Preferred port (default 4777). |
+| `orbit archive` | Back up new and changed transcripts now and show the archive. |
+| `orbit restore <id>` / `--all` | Put archived sessions back so `claude --resume` works. |
+| `orbit export` | Print this computer's sessions as JSON. Another Orbit runs it over ssh to show this machine. |
 
 **Linux:** the built-in terminal needs a C++ toolchain to build (`build-essential` and `python3` on Debian/Ubuntu). Without it, Orbit still runs; resume buttons fall back to copyable commands.
 
@@ -112,10 +139,12 @@ Orbit opens your browser with a one-time sign-in link. Run `orbit` again any tim
 | Claude Desktop | macOS `~/Library/Application Support/Claude`, Windows `%APPDATA%\Claude`, Linux `~/.config/Claude` | Title, folder, model, transcript only — never prompts, emails or configs |
 | Handoff notes | Folders **you choose** on first visit | Filenames containing *handoff*, *session summary* or *session notes* (`.md`, `.txt`) |
 | Plans | `~/.claude/plans/*.md` | |
+| Background sessions | `~/.claude/jobs/*/state.json`, `timeline.jsonl` | Name, task, state, what it needs, timeline. Never its environment or launch flags |
+| Memory | `~/.claude/projects/*/memory/*.md`, `CLAUDE.md` files | |
 
 `CLAUDE_CONFIG_DIR` is respected; add more config dirs with `ORBIT_EXTRA_CLAUDE_DIRS` (path-list).
 
-Orbit is **read-only** over Claude's files, with one opt-in exception (the retention setting). Its own state lives in `~/.orbit/`.
+Orbit is **read-only** over Claude's files, with two exceptions you trigger yourself: the retention setting, and restoring a deleted transcript from the archive (never overwriting an existing file). Starting, stopping or deleting background and cloud sessions goes through your own `claude` command. Its own state lives in `~/.orbit/`.
 
 > Claude Code's files are not a public API and can change in any release. If you run a newer Claude Code than Orbit was tested with, Orbit tells you on the Board instead of showing wrong data.
 
@@ -140,8 +169,10 @@ npm run demo
 - [x] Handoff library
 - [x] Full-text search across every prompt, conversation and handoff
 - [x] Opt-in AI summaries per session (runs through your own `claude`)
-- [ ] Transcript archive so nothing is lost to cleanup
-- [ ] Remote machines and cloud sessions
+- [x] Transcript archive so nothing is lost to cleanup, with one-click restore
+- [x] Background sessions, cloud sessions and memory
+- [x] Other computers over ssh
+- [x] Session → handoff note
 
 ## License
 

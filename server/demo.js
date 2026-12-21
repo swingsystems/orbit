@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import zlib from 'node:zlib';
 
 /**
  * `orbit --demo`: build a believable, entirely fake Claude Code footprint in a temp dir and point Orbit at it.
@@ -40,6 +41,7 @@ const PROJECTS = [
     ['Why is /v2/orders p95 at 900ms? Profile it', 'Orders endpoint latency', 2.3, 18, 3.12],
     ['Write integration tests for the webhook retry queue', 'Webhook retry tests', 6.1, 25, 4.4],
     ['Migrate auth middleware to the new session store', 'Session store migration', 12.4, 33, 7.9],
+    ['Design the idempotency keys for payment retries', 'Idempotency keys design', 47, 26, 5.6],
   ] },
   { dir: 'design-system', branch: 'main', sessions: [
     ['Audit Button and Input for keyboard focus and contrast', 'Focus + contrast audit', 0.15, 12, 1.92, 'idle'],
@@ -58,6 +60,7 @@ const PROJECTS = [
   { dir: 'ml-experiments', branch: 'exp/distill', sessions: [
     ['Compare the distilled model against baseline on the eval set and chart it', 'Distillation eval', 2.9, 22, 8.4],
     ['Clean up the training notebook into a script with CLI flags', 'Notebook to CLI', 18.5, 11, 1.4],
+    ['Set up the first fine-tuning run and log everything to wandb', 'First fine-tuning run', 63, 19, 4.1],
   ] },
 ];
 
@@ -115,6 +118,10 @@ export function makeDemo() {
   const uuid = () => crypto.randomUUID();
 
   const history = [];
+  // Orbit's transcript archive: a gzip copy of every transcript. Sessions older than 30 days were
+  // "deleted by Claude Code" and survive only here. Slot formula matches server/archive.js slotFor().
+  const slot = 'cfg-' + crypto.createHash('sha1').update(path.resolve(claude)).digest('hex').slice(0, 10);
+  const archived = {};
   for (const p of PROJECTS) {
     const cwd = path.join(home, 'Projects', p.dir);
     fs.mkdirSync(path.join(cwd, 'src'), { recursive: true });
@@ -144,6 +151,12 @@ export function makeDemo() {
       const enc = cwd.replace(/[^A-Za-z0-9]/g, '-');
       const tfile = path.join(claude, 'projects', enc, `${id}.jsonl`);
       w(tfile, jl(rows));
+      const st0 = fs.statSync(tfile);
+      const rel = `projects/${enc}/${id}.jsonl`;
+      const gzBuf = zlib.brotliCompressSync(fs.readFileSync(tfile));
+      w(path.join(orbitHome, 'archive', slot, ...rel.split('/')) + '.br', gzBuf);
+      archived[`${slot}/${rel}`] = { size: st0.size, mtime: Math.floor(st0.mtimeMs), gz: gzBuf.length, at: now - HOUR, active: Math.floor(st0.mtimeMs) };
+      if (daysAgo > 30) fs.rmSync(tfile);
       if (SUMMARIES[title]) {
         const st = fs.statSync(tfile);
         summaries[id] = { ...SUMMARIES[title], model: 'haiku', at: end + HOUR, sig: `t:${st.size}:${Math.floor(st.mtimeMs)}`, costUSD: 0.004, partial: false };
@@ -213,7 +226,58 @@ export function makeDemo() {
     const t = new Date(now - daysAgo * DAY);
     fs.utimesSync(f, t, t);
   }
-  w(path.join(orbitHome, 'config.json'), JSON.stringify({ handoffRoots: [path.join(home, 'Projects')] }));
+  // Background sessions (claude --bg).
+  const pj = (d) => path.join(home, 'Projects', d);
+  const iso = (t) => new Date(t).toISOString();
+  const JOBS = [
+    ['a1c93f20', 'Upgrade the Postgres driver and fix deprecations', 'Upgrade pg to v9 across acme-api and fix every deprecation warning', 'working', 'acme-api', 0.01, null, 84000,
+      [['working', 'Reading package.json and lockfile'], ['working', 'Upgraded pg 8.13 → 9.0; 14 deprecation warnings'], ['working', 'Fixed 9 of 14: pool.connect callbacks → promises']]],
+    ['5be0d771', 'Nightly backfill check', 'Check last night\'s backfill row counts against the warehouse and flag gaps', 'blocked', 'data-pipeline', 0.3,
+      'Two days have gaps (Dec 2, Dec 9). Re-run those chunks? It writes to the production warehouse.', 41000,
+      [['working', 'Counting rows per day'], ['blocked', 'Found gaps on Dec 2 and Dec 9; waiting for approval to re-run']]],
+    ['e4f2aa09', 'Write Storybook stories for Tooltip', 'Write Storybook stories for every Tooltip variant', 'done', 'design-system', 2.2, null, 23000,
+      [['working', 'Listing Tooltip variants'], ['done', 'Added 7 stories in Tooltip.stories.tsx; all render']]],
+  ];
+  for (const [id, name, intent, st, dir, daysAgo, needs, tokens, tl] of JOBS) {
+    const t0 = now - daysAgo * DAY - HOUR;
+    w(path.join(claude, 'jobs', id, 'state.json'), JSON.stringify({ state: st, tempo: st, detail: tl.at(-1)[1], needs, intent, name, tokens,
+      sessionId: uuid(), cwd: pj(dir), createdAt: iso(t0), updatedAt: iso(t0 + tl.length * 600000), backend: 'daemon', cliVersion: '2.1.300',
+      inFlight: { tasks: st === 'working' ? 1 : 0 }, providerEnv: {}, respawnFlags: [] }));
+    w(path.join(claude, 'jobs', id, 'timeline.jsonl'), tl.map(([state, detail], i) => JSON.stringify({ at: iso(t0 + (i + 1) * 600000), state, detail, text: '' })).join('\n') + '\n');
+  }
+  // What Claude remembers.
+  const mem = (dir, file, name, type, desc, body) => w(path.join(claude, 'projects', pj(dir).replace(/[^A-Za-z0-9]/g, '-'), 'memory', file),
+    `---\nname: ${name}\ndescription: ${desc}\nmetadata:\n  type: ${type}\n---\n\n${body}\n`);
+  mem('acme-api', 'tenant-limits-design.md', 'tenant-limits-design', 'project', 'Rate limits are per tenant, token bucket in Redis, aligned with billing plans', 'Limits come from the billing plan, not a config file.\n\n**Why:** support needs plan upgrades to lift limits instantly.');
+  mem('acme-api', 'no-mocks-for-redis.md', 'no-mocks-for-redis', 'feedback', 'Integration tests use a real Redis container, never a mock', 'Mocks hid a TTL bug in March.\n\n**How to apply:** use the `redis` service in docker-compose.test.yml.');
+  mem('acme-api', 'staging-db.md', 'staging-db', 'reference', 'Staging database is reached through the staging-db MCP server, read-only', 'Ask before any write; there is no write role.');
+  mem('data-pipeline', 'dst-windows.md', 'dst-windows', 'project', 'Aggregation windows are UTC; report dates stay in the tenant time zone', 'Decided during the DST double-counting fix.');
+  mem('data-pipeline', 'alex-prefers-sql.md', 'alex-prefers-sql', 'user', 'Alex prefers plain SQL over ORM code in pipeline jobs', 'Write SQL in .sql files next to the job.');
+  for (const d of ['acme-api', 'data-pipeline']) {
+    const mdir = path.join(claude, 'projects', pj(d).replace(/[^A-Za-z0-9]/g, '-'), 'memory');
+    w(path.join(mdir, 'MEMORY.md'), '# Memory Index\n\n' + fs.readdirSync(mdir).filter((f) => f !== 'MEMORY.md').map((f) => `- [${f.replace('.md', '')}](${f})`).join('\n') + '\n');
+  }
+  w(path.join(claude, 'CLAUDE.md'), '# How I work\n\n- Explain the plan in three lines before editing.\n- Prefer small commits with clear messages.\n- Never push to main without asking.\n');
+  w(path.join(pj('acme-api'), 'CLAUDE.md'), '# acme-api\n\n- Node 22, Fastify, Postgres 16\n- `npm test` runs unit + integration (needs docker)\n- API errors use the `{ error: { code, message } }` shape\n');
+  // A second computer, shown as if read over ssh.
+  const rs = (title, dir, daysAgo, prompts, cost, live) => {
+    const id = uuid(), cwd = `/home/alex/${dir}`, t = now - daysAgo * DAY;
+    return { key: id, id, origin: 'cli', cwd, cwdConfidence: 'high', cwdExists: true, title: null, aiTitle: title, agentName: null, displayTitle: title,
+      firstPrompt: title, lastPrompt: 'Run the tests', prompts, userTurns: prompts, startedAt: t - 2 * HOUR, lastActiveAt: t, model: 'claude-opus-5-5',
+      gitBranch: 'main', version: '2.1.300', tokens: { input: 1000, output: 30000, cacheRead: 900000, cacheWrite: 40000 }, costUSD: cost,
+      linesAdded: 120, linesRemoved: 30, transcript: true, transcriptBytes: 200000, inHistory: true, resumable: true, archive: null, desktop: null,
+      live: live ? { pid: 4242, cwd, name: dir, status: 'busy', startedAt: t - HOUR, updatedAt: now - 30000 } : null, activeHours: [Math.floor(t / HOUR)], filesTouchedCount: 4 };
+  };
+  const remoteSessions = [rs('Train the ranking model on the new click logs', 'ml-train', 0.01, 12, 3.4, true), rs('Fix flaky GPU test in CI', 'ml-train', 1.6, 8, 1.2), rs('Nginx config for the staging box', 'infra', 4.1, 5, 0.6)];
+  const rproj = (dir) => { const ss = remoteSessions.filter((x) => x.cwd.endsWith(dir)); return { cwd: `/home/alex/${dir}`, name: dir, exists: true, sessions: ss.length, live: ss.filter((x) => x.live).length, lastActiveAt: Math.max(...ss.map((x) => x.lastActiveAt)), costUSD: ss.reduce((n, x) => n + x.costUSD, 0), origins: { cli: ss.length }, activity: new Array(30).fill(0).map((_, i) => (i > 25 ? 2 : 0)) }; };
+  w(path.join(orbitHome, 'demo-remote.json'), JSON.stringify({ v: 1, version: '0.5.0', hostname: 'gpu-box', platform: 'linux', sessions: remoteSessions, projects: [rproj('ml-train'), rproj('infra')] }));
+
+  w(path.join(orbitHome, 'config.json'), JSON.stringify({
+    handoffRoots: [path.join(home, 'Projects')],
+    remotes: [{ name: 'gpu-box', host: 'demo-gpu-box', command: 'orbit' }],
+    cloud: [{ action: 'new', ref: null, title: 'Migrate the docs site to the new theme', cwd: null, at: now - 5 * HOUR }, { action: 'attach', ref: 'https://claude.ai/code/session_01DemoX4f9', title: null, cwd: null, at: now - 2 * DAY }],
+  }));
+  w(path.join(orbitHome, 'archive', 'manifest.json'), JSON.stringify({ v: 2, slots: { [slot]: claude }, files: archived, floor: 0 }));
   w(path.join(orbitHome, 'summaries.json'), JSON.stringify({ v: 1, items: summaries }));
 
   return { root, home, claude, desktop, orbitHome };

@@ -48,7 +48,8 @@ class SummaryCache {
 }
 
 export class Indexer {
-  constructor() {
+  constructor(archive = null) {
+    this.archive = archive;
     this.cache = new SummaryCache();
     this.state = { sessions: [], projects: [], generatedAt: 0, sources: {} };
     this.byKey = new Map();
@@ -89,6 +90,23 @@ export class Indexer {
         mergeTranscript(s, t);
         if (!s.cwd) { s.cwd = decodeProjectDir(encodedDir); s.cwdConfidence = 'low'; }
         sessions.set(t.id, s);
+      }
+      // Orbit's archive: a backup for sessions Claude Code still has, the only copy for ones it deleted.
+      if (this.archive) {
+        for (const a of this.archive.sessionsFor(dir).values()) {
+          const meta = { at: a.at, bytes: a.size, gzBytes: a.gz, files: a.files, mtime: a.mtime };
+          const have = sessions.get(a.id);
+          if (have?.transcript) { have.archive = { state: 'copy', ...meta }; continue; }
+          if (!a.sourceGone) continue;
+          const t = await this.cache.get(a.file);
+          if (!t) continue;
+          const s = have || base({ key: a.id, id: a.id, configDir: dir });
+          mergeTranscript(s, t);
+          s.transcriptBytes = a.size;
+          s.archive = { state: 'only', ...meta };
+          if (!s.cwd) { s.cwd = decodeProjectDir(a.enc); s.cwdConfidence = 'low'; }
+          sessions.set(a.id, s);
+        }
       }
       for (const [id, l] of live) {
         const s = sessions.get(id) || base({ key: id, id, configDir: dir, cwd: l.cwd, startedAt: l.startedAt, lastActiveAt: l.updatedAt });
@@ -185,7 +203,7 @@ function base(o) {
     model: o.model || null, gitBranch: null, version: null,
     tokens: null, costUSD: null, linesAdded: null, linesRemoved: null, filesTouched: [],
     transcript: null, transcriptBytes: 0, inHistory: !!o.inHistory,
-    live: null, desktop: null, promptLog: o.promptLog || null,
+    live: null, desktop: null, archive: null, promptLog: o.promptLog || null,
     activeHours: (o.promptLog || []).map((p) => Math.floor(p.ts / 3600000)),
   };
 }

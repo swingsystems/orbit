@@ -1,7 +1,7 @@
 import { createContext, useContext } from 'react';
 import type { Handoff, HandoffState, IndexData, Project, Session, SummaryStatus, TermInfo } from './api';
 
-export type Page = 'board' | 'workspace' | 'timeline' | 'search' | 'handoffs' | 'toolkit';
+export type Page = 'board' | 'workspace' | 'timeline' | 'search' | 'handoffs' | 'agents' | 'memory' | 'toolkit';
 export type Tab = { type: 'session'; key: string } | { type: 'term'; id: string } | { type: 'project'; cwd: string };
 
 export interface Orbit {
@@ -39,6 +39,12 @@ export interface Orbit {
   refreshSummaries: (now?: boolean) => Promise<void>;
   summarize: (keys: string[]) => void; // asks for consent first if summaries are off
   openSummaries: () => void;
+  openArchive: () => void;
+  openMachines: () => void;
+  attachJob: (id: string, title?: string) => void;
+  cloud: (b: { action: 'new' | 'attach' | 'teleport'; ref?: string; prompt?: string; cwd?: string | null }) => void;
+  restore: (s: Session) => Promise<void>;
+  reload: () => Promise<void>;
 }
 
 export const OrbitCtx = createContext<Orbit | null>(null);

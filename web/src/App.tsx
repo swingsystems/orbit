@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, type Handoff, type HandoffState, type IndexData, type Project, type Session, type SummaryStatus, type TermInfo } from './api';
 import { SummariesPanel, Sparkle } from './components/Summaries';
 import { AccountChip } from './components/AccountChip';
+import { ArchivePanel } from './components/Archive';
 import { OrbitCtx, sameTab, type Orbit, type Page, type Tab } from './ctx';
 import { Board } from './views/Board';
 import { Workspace } from './views/Workspace';
@@ -9,6 +10,9 @@ import { Timeline } from './views/Timeline';
 import { Handoffs } from './views/Handoffs';
 import { Search } from './views/Search';
 import { Toolkit } from './views/Toolkit';
+import { Agents } from './views/Agents';
+import { Memory } from './views/Memory';
+import { MachinesPanel } from './components/Machines';
 import { Palette } from './components/Palette';
 import { guessHome } from './util';
 
@@ -23,6 +27,8 @@ export default function App() {
   const [tabs, setTabs] = useState<Tab[]>([]);
   const [activeTab, setActiveTab] = useState<Tab | null>(null);
   const [palette, setPalette] = useState(false);
+  const [archPanel, setArchPanel] = useState(false);
+  const [machPanel, setMachPanel] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [treeFilter, setTreeFilter] = useState('');
   const [projectFocus, setProjectFocus] = useState<string | null>(null);
@@ -141,7 +147,7 @@ export default function App() {
       if (e.key === '/' && !e.metaKey && !e.ctrlKey) { e.preventDefault(); setPage('search'); return; }
       if (e.key.toLowerCase() === 'g') { gPressed.current = Date.now(); return; }
       if (Date.now() - gPressed.current < 900) {
-        const m: Record<string, Page> = { b: 'board', w: 'workspace', t: 'timeline', s: 'search', h: 'handoffs', k: 'toolkit' };
+        const m: Record<string, Page> = { b: 'board', w: 'workspace', t: 'timeline', s: 'search', h: 'handoffs', a: 'agents', m: 'memory', k: 'toolkit' };
         const pg = m[e.key.toLowerCase()];
         if (pg) { setPage(pg); gPressed.current = 0; }
       }
@@ -176,6 +182,18 @@ export default function App() {
       if (summaries?.enabled) go(); else setSumPanel({ then: go });
     },
     openSummaries: () => setSumPanel({}),
+    openArchive: () => setArchPanel(true),
+    openMachines: () => setMachPanel(true),
+    attachJob: (id, title) => openTerm({ mode: 'attach', id, prompt: title }),
+    cloud: (b) => openTerm({ mode: 'cloud', ...b }),
+    reload: async () => { await load(); },
+    restore: async (s) => {
+      try {
+        const r = await api.restore(s.key);
+        flash(r.restored ? 'Restored. Claude Code can resume this session again.' : 'Claude Code already has this session.');
+        await load();
+      } catch (e) { flash((e as Error).message); }
+    },
     handoffsFor: (cwd) => (cwd && handoffs ? handoffs.items.filter((h) => h.kind === 'handoff' && h.project === cwd) : []),
   };
 
@@ -187,9 +205,9 @@ export default function App() {
             <span className="brand-mark" aria-hidden /><span>orbit</span>
           </button>
           <nav className="pages" role="tablist">
-            {(['board', 'workspace', 'timeline', 'search', 'handoffs', 'toolkit'] as Page[]).map((p) => (
+            {(['board', 'workspace', 'timeline', 'search', 'handoffs', 'agents', 'memory', 'toolkit'] as Page[]).map((p) => (
               <button key={p} role="tab" aria-selected={page === p} className={page === p ? 'on' : ''} onClick={() => setPage(p)}>
-                {p === 'board' ? 'Board' : p === 'workspace' ? `Workspace${tabs.length ? ` · ${tabs.length}` : ''}` : p === 'timeline' ? 'Timeline' : p === 'search' ? 'Search' : p === 'toolkit' ? 'Toolkit' : 'Handoffs'}
+                {p === 'board' ? 'Board' : p === 'workspace' ? `Workspace${tabs.length ? ` · ${tabs.length}` : ''}` : p === 'timeline' ? 'Timeline' : p === 'search' ? 'Search' : p === 'toolkit' ? 'Toolkit' : p === 'agents' ? 'Agents' : p === 'memory' ? 'Memory' : 'Handoffs'}
               </button>
             ))}
           </nav>
@@ -222,6 +240,8 @@ export default function App() {
           {page === 'timeline' && <Timeline />}
           {page === 'search' && <Search />}
           {page === 'handoffs' && <Handoffs />}
+          {page === 'agents' && <Agents />}
+          {page === 'memory' && <Memory />}
           {page === 'toolkit' && <Toolkit />}
           {/* Workspace stays mounted so terminals keep their screen while you look elsewhere. */}
           <div className="page-ws" hidden={page !== 'workspace'}><Workspace /></div>
@@ -231,9 +251,11 @@ export default function App() {
           handoffs={handoffs?.items ?? []} onHandoff={(h) => ctx.openHandoff(h)}
           onSession={(s) => openSession(s)} onProject={openProject}
           onFullText={(q) => { setSearchQuery(q); setPage('search'); }}
-          onAction={(a) => (a === 'shell' ? ctx.shellHere(null) : setPage(a))}
+          onAction={(a) => (a === 'shell' ? ctx.shellHere(null) : a === 'archive' ? setArchPanel(true) : a === 'machines' ? setMachPanel(true) : setPage(a))}
           onSeeAll={(q) => { setTreeFilter(q); setPage('workspace'); }} />
 
+        {archPanel && <ArchivePanel onClose={() => setArchPanel(false)} />}
+        {machPanel && <MachinesPanel onClose={() => setMachPanel(false)} />}
         {sumPanel && <SummariesPanel onClose={() => setSumPanel(null)} then={sumPanel.then} />}
         {toast && <div className="toast" role="status">{toast}</div>}
       </div>

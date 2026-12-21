@@ -153,19 +153,25 @@ export class TermManager {
    * mode 'resume' { sessionId, cwd }  → claude --resume <id> in cwd, then drop to shell
    * mode 'new'    { cwd, prompt? }    → claude [prompt] in cwd, then drop to shell
    * mode 'shell'  { cwd }             → login shell in cwd
-   * Caller validates sessionId/cwd against the index before calling.
+   * mode 'claude' { cwd, args }       → claude <args> (attach, --cloud, --teleport…), then drop to shell
+   * mode 'ssh'    { args }            → ssh <args> (remote machines)
+   * Caller validates sessionId/cwd/args before calling.
    */
-  create({ mode, cwd, sessionId, prompt, title }) {
+  create({ mode, cwd, sessionId, prompt, title, args: extra }) {
     if (!pty) throw new Error(`Terminal unavailable: ${ptyError}`);
     const dir = cwd && fs.existsSync(cwd) ? cwd : os.homedir();
     let command, args, fallbackShell = false;
     if (mode === 'shell') {
       ({ file: command, args } = defaultShell());
+    } else if (mode === 'ssh') {
+      command = which('ssh');
+      if (!command) throw new Error('ssh was not found on PATH.');
+      args = extra;
     } else {
       const claude = which('claude');
       if (!claude) throw new Error('Claude Code CLI not found on PATH. Install it, then try again.');
       command = claude;
-      args = mode === 'resume' ? ['--resume', sessionId] : prompt ? [prompt] : [];
+      args = mode === 'resume' ? ['--resume', sessionId] : mode === 'claude' ? extra : prompt ? [prompt] : [];
       fallbackShell = true;
     }
     const t = new Term({ title: title || path.basename(dir), cwd: dir, command, args, fallbackShell });
