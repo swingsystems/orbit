@@ -107,7 +107,7 @@ export async function startServer({ port = 4777, openBrowser = true } = {}) {
     const s = indexer.get(String(key || ''));
     if (!s) return null;
     const events = s.transcript ? await loadTranscriptEvents(s.transcript) : null;
-    return { s, markdown: buildHandoff(s, { events, summary: summaries.get(s) }) };
+    return { s, markdown: buildHandoff(s, { events, summary: summaries.get(s), home: process.env.ORBIT_DISPLAY_HOME || os.homedir() }) };
   };
   app.get('/api/session/handoff', async (req, reply) => {
     const h = await handoffFor(req.query.key);

@@ -11,13 +11,14 @@ const clip = (s, n) => (s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s);
 const oneLine = (s) => String(s || '').replace(/\s+/g, ' ').trim();
 const list = (items) => items.map((t) => `- ${oneLine(t)}`).join('\n');
 
-export function buildHandoff(s, { events = null, summary = null } = {}) {
+export function buildHandoff(s, { events = null, summary = null, home = null } = {}) {
+  const tilde = (p) => (home && p && (p === home || p.startsWith(home + '/') || p.startsWith(home + '\\')) ? '~' + p.slice(home.length) : p);
   const title = oneLine(s.displayTitle || s.title || s.aiTitle || s.firstPrompt || 'Session').slice(0, 120);
   const out = [];
   out.push(`# Session handoff: ${title}`, '');
   const facts = [
     day(s.lastActiveAt),
-    s.cwd ? `\`${s.cwd}\`` : null,
+    s.cwd ? `\`${tilde(s.cwd)}\`` : null,
     s.gitBranch ? `branch \`${s.gitBranch}\`` : null,
     s.model ? s.model.replace(/^claude-/, '') : null,
     s.prompts || s.userTurns ? `${s.prompts || s.userTurns} prompts` : null,

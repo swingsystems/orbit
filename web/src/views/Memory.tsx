@@ -103,7 +103,7 @@ function FileCard({ f, open: initial = false, title }: { f: MemFile; open?: bool
         <div className="memcard-b">
           {body == null ? <div className="spinner" /> : <div className="md" dangerouslySetInnerHTML={{ __html: md(body) }} />}
           <div className="row-actions">
-            <button className="small ghost mono" onClick={() => navigator.clipboard?.writeText(f.path).then(() => o.flash('Path copied.'))} title="Copy path">{tildify(f.path, o.home)}</button>
+            <button className="small ghost mono" onClick={() => navigator.clipboard?.writeText(f.path).then(() => o.flash('Path copied.'))} title={`Copy ${tildify(f.path, o.home)}`}>{f.kind === 'instructions' ? tildify(f.path, o.home) : `memory/${f.file}`}</button>
             <button className="small ghost" onClick={() => api.revealMemory(f.id).catch((e) => o.flash(e.message))}>Show in folder</button>
           </div>
         </div>

@@ -41,6 +41,8 @@ A project tree on the left, tabs in the middle — full conversations with searc
 - **Handoff note**: turn any session into a markdown handoff (summary, done, decided, still open, files changed, recent prompts, Claude's last reply). Copy it, download it, or save it into the project; it shows up in Handoffs right away.
 - Terminals keep running while you look at other pages, and survive page reloads.
 
+![Handoff note: a session written up with done, decided, still open and files changed](docs/screenshots/handoff-note.jpg)
+
 ### Timeline
 One lane per project. A thin line shows each session's span; beads mark the hours you were actually active.
 
@@ -75,16 +77,22 @@ Only names, descriptions, a server's host or program name reach the page — nev
 ### Agents
 **Background sessions** (`claude --bg`): what each one is doing, which ones need you and why, a timeline of what they did, and their recent output. Start a new one in any folder; **Attach**, **Stop** or **Delete** in one click. Live state comes from your own `claude agents`.
 
+![Agents: background sessions with what they need from you, and cloud sessions](docs/screenshots/agents.jpg)
+
 **Cloud sessions** (claude.ai/code): start one with a task description, attach to one by link or id to watch and steer it, or **Teleport** it to this computer and continue locally. Claude Code keeps no local list of cloud sessions, so Orbit remembers the ones you open from it and links to claude.ai/code for the rest.
 
 ### Memory
 What Claude remembers between sessions, per folder: auto-memory notes (with their type: about you, how to work, project, reference), the `MEMORY.md` index, and the `CLAUDE.md` instruction files it loads (global and per project). Read-only; filter, read, copy a path, or open the folder.
+
+![Memory: CLAUDE.md and saved memories per folder, tagged by type](docs/screenshots/memory.jpg)
 
 ### Machines
 Sessions from your other computers (a dev server, a second laptop) appear next to yours, tagged with the machine name. Orbit reads them over your own `ssh` by running `orbit export` there: install Orbit on that machine, make sure `ssh <host>` works with a key, then add it on the Board. **Resume** opens `ssh -t host` straight into `claude --resume` in the right folder. No server or open port on the other machine.
 
 ### Archive
 Claude Code deletes transcripts after 30 days by default. Orbit keeps a compressed copy of every transcript, with its subagent and tool-result files, in `~/.orbit/archive` (Brotli, typically 3–5× smaller). Sessions Claude Code deleted stay readable and searchable in Orbit, marked *deleted by Claude Code, kept here*.
+
+![A session Claude Code deleted, still readable from Orbit's archive, with Restore and resume](docs/screenshots/archive.jpg)
 
 **Restoring** puts the original files back where Claude Code looks, so `claude --resume` works again:
 

@@ -679,3 +679,5 @@ button.danger { color: var(--red); }
 .mem-groups { overflow-x: hidden; }
 .mem-g { min-width: 0; max-width: 100%; }
 .mem-g > :first-child { max-width: 100%; }
+.memcard-b .row-actions { flex-wrap: nowrap; min-width: 0; }
+.memcard-b .row-actions .mono { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
