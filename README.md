@@ -13,6 +13,8 @@ npx orbit-cc --demo     # try it on sample data first
 
 Requires Node 22+. Works on macOS, Windows and Linux. Nothing leaves your computer unless you turn on AI summaries.
 
+![Orbit in 45 seconds: Now, a project page, Continue with context, Find, Kept by Orbit, Privacy and the command palette](docs/demo.gif)
+
 ---
 
 ## Why

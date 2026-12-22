@@ -308,7 +308,7 @@ Each phase is released only when its criteria pass: unit tests, the Playwright a
 - Onboarding: zero sessions → steps + composer in the home folder (or any folder inside it; server checks with realpath). Existing users → one-time "Orbit found N conversations in M projects" card.
 - README, landing page and screenshots (`scripts/screenshots.mjs`, demo data) updated.
 - Results: unit 70/70 (5 new in `test/phase3.test.js`); e2e 48/48 incl. private project out of search/summaries/brief, delete refused without confirmation, delete keeps Claude Code's transcript, first run starts an agent in 2 interactions (request intercepted, no real agent); strict audit 174 screens clean; real data 331 sessions / 28 projects, no script errors.
-- Not done: the 0.5 demo GIF is no longer linked from the README (it shows the old UI) and needs re-recording; Find still uses 0.5's amber styling.
+- Follow-up done: Find restyled to the ink accent (search marks neutral, colour only for status); demo GIF re-recorded from demo data (`scripts/demo-gif.mjs`, Chrome screencast + system ffmpeg, 45 s, 2.6 MB).
 
 ### Phase 4: Continuity (1.5)
 
