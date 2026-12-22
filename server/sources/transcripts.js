@@ -53,8 +53,11 @@ export async function summarizeTranscript(file) {
     costUSD: null, linesAdded: null, linesRemoved: null,
     filesTouched: [],
     activeHours: [],
+    // Token use per hour and model: [hour, model, tokens (input + output + cache writes), cacheReads].
+    usage: [],
   };
   const files = new Set();
+  const buckets = new Map();
   const hours = new Set();
   await eachLine(file, (r) => {
     const ts = r.timestamp ? Date.parse(r.timestamp) : 0;
@@ -103,6 +106,13 @@ export async function summarizeTranscript(file) {
         s.tokens.output += u.output_tokens || 0;
         s.tokens.cacheRead += u.cache_read_input_tokens || 0;
         s.tokens.cacheWrite += u.cache_creation_input_tokens || 0;
+        if (ts) {
+          const k = `${Math.floor(ts / 3600000)}|${m.model || ''}`;
+          const b = buckets.get(k) || [0, 0];
+          b[0] += (u.input_tokens || 0) + (u.output_tokens || 0) + (u.cache_creation_input_tokens || 0);
+          b[1] += u.cache_read_input_tokens || 0;
+          buckets.set(k, b);
+        }
       }
       if (Array.isArray(m.content)) {
         for (const b of m.content) {
@@ -116,6 +126,7 @@ export async function summarizeTranscript(file) {
   });
   s.filesTouched = [...files].slice(0, 200);
   s.activeHours = [...hours].sort((a, b) => a - b).slice(-2000);
+  s.usage = [...buckets].map(([k, [t, cr]]) => { const [h, model] = k.split('|'); return [Number(h), model, t, cr]; }).sort((a, b) => a[0] - b[0]).slice(-5000);
   return s;
 }
 

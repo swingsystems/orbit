@@ -141,7 +141,7 @@ export class Archive {
   save() {
     ensureOrbitDir();
     fs.mkdirSync(archiveRoot(), { recursive: true, mode: 0o700 });
-    const tmp = manifestFile() + '.tmp';
+    const tmp = manifestFile() + `.${process.pid}.${Math.random().toString(36).slice(2, 8)}.tmp`; // unique: several Orbit processes may save at once
     fs.writeFileSync(tmp, JSON.stringify(this.m), { mode: 0o600 });
     fs.renameSync(tmp, manifestFile());
   }

@@ -17,6 +17,7 @@ import { Memory } from './views/Memory';
 import { MachinesPanel } from './components/Machines';
 import { Palette } from './components/Palette';
 import { guessHome } from './util';
+import { UsageMeter } from './components/UsageMeter';
 
 const POLL_MS = 4000;
 
@@ -34,10 +35,23 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null);
   const [treeFilter, setTreeFilter] = useState('');
   const [projectFocus, setProjectFocus] = useState<string | null>(null);
-  const [theme, setTheme] = useState<'dark' | 'light'>(() => (ls('orbit.theme') as 'dark' | 'light') || 'dark');
+  // Theme follows the system unless the person picks one (Settings). 0.5 always saved "dark", so that old key is ignored.
+  const [themePref, setThemePref] = useState<'system' | 'light' | 'dark'>(() => (ls('orbit.themePref') as 'system' | 'light' | 'dark') || 'system');
+  const [sysDark, setSysDark] = useState(() => typeof matchMedia !== 'undefined' && matchMedia('(prefers-color-scheme: dark)').matches);
+  useEffect(() => {
+    if (typeof matchMedia === 'undefined') return;
+    const m = matchMedia('(prefers-color-scheme: dark)'); const f = () => setSysDark(m.matches);
+    m.addEventListener('change', f); return () => m.removeEventListener('change', f);
+  }, []);
+  const theme = themePref === 'system' ? (sysDark ? 'dark' : 'light') : themePref;
   const [boardStyle, setBoardStyle] = useState<'home' | 'classic'>(() => (ls('orbit.board') === 'classic' ? 'classic' : 'home'));
   const pickBoard = (b: 'home' | 'classic') => { setBoardStyle(b); lsSet('orbit.board', b); };
   const [menu, setMenu] = useState(false);
+  const [bgWaiting, setBgWaiting] = useState(0);
+  useEffect(() => {
+    const load = () => api.jobs().then((r) => setBgWaiting(r.jobs.filter((j) => (j.live ?? j.state) === 'blocked' && Date.now() - new Date(j.updatedAt).getTime() < 7 * 864e5).length)).catch(() => {});
+    load(); const t = setInterval(load, 20e3); return () => clearInterval(t);
+  }, []);
   const lastLib = useRef<Page>('search');
   const [notify, setNotify] = useState(() => ls('orbit.notify') === '1' && typeof Notification !== 'undefined' && Notification.permission === 'granted');
   const prevStatus = useRef<Record<string, string>>({});
@@ -55,7 +69,8 @@ export default function App() {
     return () => clearInterval(id);
   }, [refreshSummaries, sumBusy]);
 
-  useEffect(() => { document.documentElement.dataset.theme = theme; lsSet('orbit.theme', theme); }, [theme]);
+  useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
+  useEffect(() => { lsSet('orbit.themePref', themePref); }, [themePref]);
   useEffect(() => { lsSet('orbit.page', page); if (LIBRARY.includes(page)) lastLib.current = page; }, [page]);
 
   const flash = useCallback((m: string) => { setToast(m); window.setTimeout(() => setToast(null), 3000); }, []);
@@ -169,7 +184,8 @@ export default function App() {
 
   const canTerm = data.terminal.available;
   const live = data.sessions.filter((s) => s.live);
-  const waiting = live.filter((s) => s.live!.status !== 'busy').length;
+  // Same count as the Now page: waiting sessions plus background agents parked for under a week.
+  const waiting = live.filter((s) => s.live!.status !== 'busy').length + bgWaiting;
 
   const ctx: Orbit = {
     data, home, page, setPage, terms, termSession, tabs, activeTab,
@@ -215,48 +231,69 @@ export default function App() {
 
   return (
     <OrbitCtx.Provider value={ctx}>
-      <div className="app">
-        <header className="topbar">
-          <button className="brand" onClick={() => setPage('board')} aria-label="Orbit home">
-            <span className="brand-mark" aria-hidden /><span>orbit</span>
+      <div className="app frame">
+        <aside className="side glass" aria-label="Orbit">
+          <button className="side-brand" onClick={() => setPage('board')} aria-label="Orbit, go to Now">
+            <span className="brand-mark" aria-hidden /><span>Orbit</span>
           </button>
-          <nav className="pages" role="tablist" aria-label="Places">
-            <button role="tab" aria-selected={page === 'board'} className={page === 'board' ? 'on' : ''} onClick={() => setPage('board')}>Home</button>
-            <button role="tab" aria-selected={page === 'workspace'} className={page === 'workspace' ? 'on' : ''} onClick={() => setPage('workspace')}>Work{tabs.length ? <span className="navcount"> {tabs.length}</span> : null}</button>
-            <button role="tab" aria-selected={LIBRARY.includes(page)} className={LIBRARY.includes(page) ? 'on' : ''} onClick={() => setPage(LIBRARY.includes(page) ? page : lastLib.current)}>Library</button>
-          </nav>
-          <button className="searchbox" onClick={() => setPalette(true)}>
-            <span>Find anything</span><kbd>⌘K</kbd>
+          <button className="side-new" onClick={() => { setPage('board'); window.setTimeout(() => window.dispatchEvent(new Event('orbit:new-work')), 0); }}>
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden><path d="M8 3v10M3 8h10" /></svg>New work
           </button>
-          <div className="top-right">
-            {data.demo && <span className="demochip" title="Orbit is showing generated sample data, not your sessions">Demo data</span>}
-            <button className={`livechip ${live.length ? 'on' : ''}`} onClick={() => setPage('board')} title="Agents running now">
-              <span className={`dot ${live.length ? 'busy' : 'ended'}`} /> {live.length} running{waiting ? <b> · {waiting} waiting for you</b> : null}
+          <button className="side-search" onClick={() => setPalette(true)}>
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden><circle cx="7" cy="7" r="4.5" /><path d="M10.5 10.5 14 14" /></svg>
+            <span>Search</span><kbd>⌘K</kbd>
+          </button>
+          <nav className="side-nav" aria-label="Places">
+            <button className={page === 'board' ? 'on' : ''} aria-current={page === 'board' ? 'page' : undefined} onClick={() => setPage('board')}>
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden><circle cx="8" cy="8" r="5.5" /><path d="M8 5v3l2 1.5" /></svg>Now
+              {waiting > 0 && <span className="side-count" title={`${waiting} waiting for you`}>{waiting}</span>}
             </button>
+            <button className={page === 'workspace' ? 'on' : ''} aria-current={page === 'workspace' ? 'page' : undefined} onClick={() => setPage('workspace')}>
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden><rect x="2" y="3" width="12" height="10" rx="2" /><path d="M2 6.5h12" /></svg>Projects
+              {tabs.length > 0 && <span className="side-sub" title="Open tabs">{tabs.length}</span>}
+            </button>
+            <button className={LIBRARY.includes(page) ? 'on' : ''} aria-current={LIBRARY.includes(page) ? 'page' : undefined} onClick={() => setPage(LIBRARY.includes(page) ? page : lastLib.current)}>
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden><path d="M2.5 8a5.5 5.5 0 1 0 1.6-3.9" /><path d="M2.5 2.5v2.6h2.6" /><path d="M8 5.5V8l1.8 1.2" /></svg>History
+            </button>
+          </nav>
+          <PinnedProjects onOpen={(cwd) => openProject(cwd)} projects={data.projects} />
+          <div className="side-foot">
+            <UsageMeter />
             <div className="gear">
-              <button className={`iconbtn ${sumBusy ? 'busy' : ''}`} onClick={() => setMenu((v) => !v)} aria-haspopup="menu" aria-expanded={menu} aria-label="Settings" title="Settings">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" /></svg>
-                {sumBusy && <i className="sumbtn-n">{summaries!.pending.length}</i>}
+              <button className={`side-settings ${sumBusy ? 'busy' : ''}`} onClick={() => setMenu((v) => !v)} aria-haspopup="menu" aria-expanded={menu}>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" /></svg>
+                Settings{sumBusy && <i className="sumbtn-n">{summaries!.pending.length}</i>}
               </button>
               {menu && (
                 <>
                   <div className="gear-veil" onClick={() => setMenu(false)} />
-                  <div className="gear-menu" role="menu" onClick={() => setMenu(false)}>
+                  <div className="gear-menu up" role="menu" onClick={() => setMenu(false)}>
                     {data.account && <div className="gear-acct"><AccountChip a={data.account} /></div>}
-                    <button role="menuitem" onClick={() => setSumPanel({})}>Summaries{sumBusy ? ` · ${summaries!.batch.done} of ${summaries!.batch.total}` : ''}</button>
+                    <div className="gear-theme" role="group" aria-label="Appearance" onClick={(e) => e.stopPropagation()}>
+                      {(['system', 'light', 'dark'] as const).map((t) => <button key={t} className={themePref === t ? 'on' : ''} aria-pressed={themePref === t} onClick={() => setThemePref(t)}>{t === 'system' ? 'System' : t === 'light' ? 'Light' : 'Dark'}</button>)}
+                    </div>
+                    <button role="menuitem" onClick={() => setSumPanel({})}>AI summaries{sumBusy ? ` · ${summaries!.batch.done} of ${summaries!.batch.total}` : ''}</button>
                     <button role="menuitem" onClick={toggleNotify}>{notify ? 'Turn off notifications' : 'Notify me when an agent is waiting'}</button>
-                    <button role="menuitem" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? 'Light theme' : 'Dark theme'}</button>
                     <hr />
                     <button role="menuitem" onClick={() => setArchPanel(true)}>Archive and restore</button>
                     <button role="menuitem" onClick={() => setMachPanel(true)}>Other computers</button>
-                    <button role="menuitem" onClick={() => { setPage('board'); pickBoard(boardStyle === 'home' ? 'classic' : 'home'); }}>{boardStyle === 'home' ? 'Use the classic board' : 'Use the new Home'}</button>
+                    <button role="menuitem" onClick={() => { setPage('board'); pickBoard(boardStyle === 'home' ? 'classic' : 'home'); }}>{boardStyle === 'home' ? 'Use the classic board' : 'Use the new Now page'}</button>
                   </div>
                 </>
               )}
             </div>
           </div>
-        </header>
+        </aside>
 
+        <div className="main">
+          <header className="mainbar">
+            <h1 className="mainbar-t">{page === 'board' ? 'Now' : page === 'workspace' ? 'Projects' : 'History'}</h1>
+            <span className="grow" />
+            {data.demo && <span className="demochip" title="Orbit is showing generated sample data, not your sessions">Demo data</span>}
+            <span className={`livechip ${live.length ? 'on' : ''}`} title="Agents running now">
+              <span className={`dot ${live.length ? 'busy' : 'ended'}`} /> {live.length} running{waiting ? <b> · {waiting} waiting for you</b> : null}
+            </span>
+          </header>
         <main className="page">
           {page === 'board' && (boardStyle === 'home' ? <Home /> : <Board onNew={() => pickBoard('home')} />)}
           {LIBRARY.includes(page) && (
@@ -275,6 +312,7 @@ export default function App() {
           {/* Workspace stays mounted so terminals keep their screen while you look elsewhere. */}
           <div className="page-ws" hidden={page !== 'workspace'}><Workspace /></div>
         </main>
+        </div>
 
         <Palette open={palette} setOpen={setPalette} sessions={data.sessions} projects={data.projects} home={home}
           handoffs={handoffs?.items ?? []} onHandoff={(h) => ctx.openHandoff(h)}
@@ -291,6 +329,28 @@ export default function App() {
     </OrbitCtx.Provider>
   );
 }
+
+/** Projects pinned in the session tree (☆), shown in the sidebar for one-click access. */
+function PinnedProjects({ projects, onOpen }: { projects: Project[]; onOpen: (cwd: string) => void }) {
+  const [pins, setPins] = useState<string[]>(() => { try { return JSON.parse(ls('orbit.tree.pins') ?? '[]'); } catch { return []; } });
+  useEffect(() => { const f = () => { try { setPins(JSON.parse(ls('orbit.tree.pins') ?? '[]')); } catch {} }; window.addEventListener('focus', f); const t = setInterval(f, 3000); return () => { window.removeEventListener('focus', f); clearInterval(t); }; }, []);
+  const list = pins.map((c) => projects.find((p) => p.cwd === c)).filter((p): p is Project => !!p).slice(0, 8);
+  if (!list.length) return null;
+  return (
+    <div className="side-pins">
+      <p className="side-label">Pinned</p>
+      {list.map((p) => (
+        <button key={p.cwd!} onClick={() => onOpen(p.cwd!)} title={p.cwd ?? ''}>
+          <span className="pav" style={{ background: avatarColor(p.name) }} aria-hidden>{initials(p.name)}</span><span className="pname">{p.name}</span>
+          {p.live > 0 && <span className="dot busy" aria-label="running" />}
+        </button>
+      ))}
+    </div>
+  );
+}
+const AV = ['#5eead4', '#fbbf24', '#a5b4fc', '#f9a8d4', '#86efac', '#fdba74', '#93c5fd'];
+export const avatarColor = (n: string) => AV[[...n].reduce((a, c) => a + c.charCodeAt(0), 0) % AV.length];
+export const initials = (n: string) => (n.match(/[A-Za-z0-9]+/g) ?? ['?']).slice(-2).map((w) => w[0]).join('').toLowerCase().slice(0, 2);
 
 function ls(k: string) { try { return localStorage.getItem(k); } catch { return null; } }
 function lsSet(k: string, v: string) { try { localStorage.setItem(k, v); } catch {} }

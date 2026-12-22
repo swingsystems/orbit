@@ -223,7 +223,7 @@ export class Summarizer {
   remove(key) { delete this.items[key]; this.save(); }
 
   save() {
-    const tmp = this.file + '.tmp';
+    const tmp = this.file + `.${process.pid}.${Math.random().toString(36).slice(2, 8)}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify({ v: CACHE_VERSION, items: this.items }), { mode: 0o600 });
     fs.renameSync(tmp, this.file);
   }

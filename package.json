@@ -45,7 +45,8 @@
     "demo": "node bin/orbit.js --demo",
     "test": "vitest run",
     "prepublishOnly": "npm run typecheck && npm run build && npm test",
-    "audit:ui": "node scripts/ui-audit.mjs"
+    "audit:ui": "node scripts/ui-audit.mjs",
+    "test:e2e": "node scripts/e2e.mjs"
   },
   "dependencies": {
     "@fastify/cookie": "^11.1.6",
@@ -58,7 +59,6 @@
     "node-pty": "^1.1.0"
   },
   "devDependencies": {
-    "@fontsource/ibm-plex-sans": "^5.3.1",
     "@fontsource/jetbrains-mono": "^5.3.1",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",

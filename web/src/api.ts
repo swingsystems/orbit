@@ -17,6 +17,7 @@ export interface Session {
   activeHours?: number[];
   archive?: { state: 'copy' | 'only'; at: number; bytes: number; gzBytes: number; files: number } | null;
   machine?: string; remoteCwd?: string | null;
+  provider?: 'claude-code' | 'claude-desktop' | 'remote'; capabilities?: Capabilities;
 }
 export interface Machine {
   name: string; host: string; command: string; checking: boolean; ok: boolean | null; error: string | null; at: number; sessions: number;
@@ -108,6 +109,14 @@ export interface SearchGroup {
   count: number; score: number; lastTs: number; hits: { kind: HitKind; ts: number; text: string }[];
 }
 export interface SearchResult { groups: SearchGroup[]; total: number; matches: number; terms: string[]; ms: number; docs: number; chars: number; indexing: boolean }
+export interface Thresholds { fiveHour: number | null; week: number | null }
+export interface UsageReport {
+  unit: 'tokens'; note: string;
+  fiveHour: { tokens: number; cacheReads: number; busiestThisWeek: number; bySession: { key: string; title: string; tokens: number; share: number }[] };
+  week: { tokens: number; cacheReads: number; byProject: { cwd: string | null; name: string; tokens: number; share: number }[]; byModel: { model: string; tokens: number; share: number }[] };
+  hourly: number[]; thresholds: Thresholds; over: { fiveHour: boolean; week: boolean };
+}
+export interface Capabilities { resume: boolean; reply: 'orbit-terminal' | 'none'; live: boolean; conversation: boolean; versions: boolean; usage: 'tokens' | 'none' }
 export interface TermInfo { id: string; title: string; cwd: string; exited: boolean; createdAt: number; pid?: number | null }
 
 async function req<T>(method: string, url: string, body?: unknown): Promise<T> {
@@ -126,6 +135,11 @@ export const api = {
   index: () => req<IndexData>('GET', '/api/index'),
   session: (key: string) => req<SessionDetail>('GET', `/api/session?key=${encodeURIComponent(key)}`),
   terminals: () => req<TermInfo[]>('GET', '/api/terminals'),
+  usage: () => req<UsageReport>('GET', '/api/v2/usage'),
+  prefs: () => req<{ usageThresholds: Thresholds }>('GET', '/api/v2/prefs'),
+  setPrefs: (b: { usageThresholds: Thresholds }) => req<{ usageThresholds: Thresholds }>('POST', '/api/v2/prefs', b),
+  reviews: () => req<{ since: number; acks: Record<string, number> }>('GET', '/api/v2/reviews'),
+  markSeen: (b: { keys: string[] } | { all: true }) => req<{ ok: boolean }>('POST', '/api/v2/reviews', b),
   replyTerm: (id: string, b: { text: string } | { key: string }) => req<{ ok: boolean }>('POST', `/api/terminals/${encodeURIComponent(id)}/reply`, b),
   termScreen: (id: string) => req<{ text: string; exited: boolean }>('GET', `/api/terminals/${encodeURIComponent(id)}/screen`),
   openTerminal: (b: { mode: 'resume' | 'new' | 'shell' | 'handoff' | 'attach' | 'cloud'; key?: string; cwd?: string | null; prompt?: string; id?: string; action?: 'new' | 'attach' | 'teleport'; ref?: string }) => req<TermInfo>('POST', '/api/terminals', b),

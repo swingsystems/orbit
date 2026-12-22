@@ -58,6 +58,8 @@ jobs:
         run: npm ci
       - name: Build UI
         run: npm run build
+      - name: End-to-end checks
+        run: npm run test:e2e
       - name: Audit
         run: npm run audit:ui -- ui-audit --strict
       - name: Keep screenshots

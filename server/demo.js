@@ -237,6 +237,10 @@ export function makeDemo() {
       [['working', 'Counting rows per day'], ['blocked', 'Found gaps on Dec 2 and Dec 9; waiting for approval to re-run']]],
     ['e4f2aa09', 'Write Storybook stories for Tooltip', 'Write Storybook stories for every Tooltip variant', 'done', 'design-system', 2.2, null, 23000,
       [['working', 'Listing Tooltip variants'], ['done', 'Added 7 stories in Tooltip.stories.tsx; all render']]],
+    // Parked for weeks: still answerable, shown under "Waiting a long time", not as urgent.
+    ['9c07be12', 'Translate the onboarding emails', 'Translate the five onboarding emails into German and Spanish', 'blocked', 'marketing-site', 41,
+      'Should the German version use the formal "Sie" or the informal "du"? Your brand guide does not say.', 12000,
+      [['working', 'Translating email 1 of 5'], ['blocked', 'Needs a decision on formal or informal German']]],
   ];
   for (const [id, name, intent, st, dir, daysAgo, needs, tokens, tl] of JOBS) {
     const t0 = now - daysAgo * DAY - HOUR;

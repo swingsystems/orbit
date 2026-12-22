@@ -20,21 +20,22 @@ const THEMES = ['dark', 'light'];
 
 // Each view: how to get there from a fresh page.
 const VIEWS = [
-  { name: 'home', go: async (p) => nav(p, 'Home') },
-  { name: 'work-empty', go: async (p) => nav(p, 'Work') },
-  { name: 'work-session', go: async (p) => { await nav(p, 'Work'); await p.locator('.tleaf', { hasText: 'Rate limits for tenants' }).first().click(); await p.waitForTimeout(1200); } },
+  { name: 'now', go: async (p) => nav(p, 'Now') },
+  { name: 'projects-empty', go: async (p) => nav(p, 'Projects') },
+  { name: 'projects-session', go: async (p) => { await nav(p, 'Projects'); await p.locator('.tleaf', { hasText: 'Rate limits for tenants' }).first().click(); await p.waitForTimeout(1200); } },
   { name: 'lib-find', go: async (p) => { await lib(p, 'Find'); await p.locator('input[aria-label=Search]').fill('redis'); await p.waitForTimeout(700); } },
   { name: 'lib-timeline', go: async (p) => lib(p, 'Timeline') },
   { name: 'lib-notes', go: async (p) => lib(p, 'Notes and plans') },
   { name: 'lib-agents', go: async (p) => lib(p, 'Background agents') },
   { name: 'lib-knows', go: async (p) => lib(p, 'What Claude knows') },
   { name: 'lib-tools', go: async (p) => lib(p, 'What Claude can use') },
-  { name: 'settings-menu', go: async (p) => { await nav(p, 'Home'); await p.getByLabel('Settings').click(); await p.waitForTimeout(300); } },
-  { name: 'palette', go: async (p) => { await nav(p, 'Home'); await p.keyboard.press(process.platform === 'darwin' ? 'Meta+k' : 'Control+k'); await p.waitForTimeout(300); await p.keyboard.type('rate'); await p.waitForTimeout(400); } },
+  { name: 'settings-menu', go: async (p) => { await nav(p, 'Now'); await p.locator('.side-settings').click(); await p.waitForTimeout(300); } },
+  { name: 'usage-detail', go: async (p) => { await nav(p, 'Now'); await p.locator('.usage-card').click(); await p.waitForTimeout(400); } },
+  { name: 'palette', go: async (p) => { await nav(p, 'Now'); await p.keyboard.press(process.platform === 'darwin' ? 'Meta+k' : 'Control+k'); await p.waitForTimeout(300); await p.keyboard.type('rate'); await p.waitForTimeout(400); } },
   { name: 'archive-panel', go: async (p) => { await lib(p, 'Find'); await p.locator('.libnav button', { hasText: 'Archive' }).click(); await p.waitForTimeout(600); } },
 ];
-async function nav(p, label) { await p.locator('.pages button', { hasText: label }).first().click(); await p.waitForTimeout(700); }
-async function lib(p, label) { await nav(p, 'Library'); await p.locator('.libnav button', { hasText: new RegExp(`^${label}$`) }).click(); await p.waitForTimeout(900); }
+async function nav(p, label) { await p.locator('.side-nav button', { hasText: label }).first().click(); await p.waitForTimeout(700); }
+async function lib(p, label) { await nav(p, 'History'); await p.locator('.libnav button', { hasText: new RegExp(`^${label}$`) }).click(); await p.waitForTimeout(900); }
 
 /** Runs inside the page: find defects and collect design-system usage. */
 function inspect() {
@@ -69,8 +70,9 @@ function inspect() {
     if (layer(a.el) !== layer(b.el)) continue;
     const scroller = (el) => { for (let e = el.parentElement; e; e = e.parentElement) { const o = getComputedStyle(e).overflowY; if (o === 'auto' || o === 'scroll') return e; } return null; };
     if (layer(a.el) && scroller(a.el) !== scroller(b.el)) continue;
-    const ox = Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left), oy = Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top);
-    if (ox > 4 && oy > 4 && getComputedStyle(a.el).position !== 'fixed' && getComputedStyle(b.el).position !== 'fixed') issues.push({ kind: 'text overlaps', at: `${where(a.el)} × ${where(b.el)}`, text: `${label(a.el)} | ${label(b.el)}` });
+    // Compare the actual line boxes: a wrapped inline element's outer box is not where its text is.
+    const hit = [...a.el.getClientRects()].some((ra) => [...b.el.getClientRects()].some((rb) => Math.min(ra.right, rb.right) - Math.max(ra.left, rb.left) > 4 && Math.min(ra.bottom, rb.bottom) - Math.max(ra.top, rb.top) > 4));
+    if (hit && getComputedStyle(a.el).position !== 'fixed' && getComputedStyle(b.el).position !== 'fixed') issues.push({ kind: 'text overlaps', at: `${where(a.el)} × ${where(b.el)}`, text: `${label(a.el)} | ${label(b.el)}` });
   }
   if (innerWidth < 500) for (const el of document.querySelectorAll('button, a, [role=button], input, select')) {
     const r = el.getBoundingClientRect();
@@ -97,11 +99,11 @@ try {
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto(link); await page.waitForSelector('.topbar');
+  await page.goto(link); await page.waitForSelector('.side');
   for (const theme of THEMES) for (const size of SIZES) for (const v of VIEWS) {
     await page.setViewportSize({ width: size.width, height: size.height });
-    await page.evaluate((t) => { localStorage.clear(); localStorage.setItem('orbit.theme', t); localStorage.setItem('orbit.page', 'board'); }, theme);
-    await page.reload(); await page.waitForSelector('.topbar'); await page.waitForTimeout(900);
+    await page.evaluate((t) => { localStorage.clear(); localStorage.setItem('orbit.themePref', t); localStorage.setItem('orbit.page', 'board'); }, theme);
+    await page.reload(); await page.waitForSelector('.side'); await page.waitForTimeout(900);
     let failed = null;
     try { await v.go(page); } catch (e) { failed = e.message.split('\n')[0]; }
     const file = `${v.name}-${theme}-${size.name}.png`;

@@ -9,7 +9,7 @@ import { checkCompat } from './compat.js';
 import { withProvider } from './providers.js';
 
 const DAY = 86400000;
-const CACHE_VERSION = 3;
+const CACHE_VERSION = 4; // 4: hourly token usage per model
 const GENERIC = new Set(['outputs', 'output', 'uploads', 'src', 'docs', 'tmp', 'temp', 'build', 'dist', 'app', 'web', 'server', 'data']);
 /** Folder label: basename, plus parent when the basename alone says nothing ("outputs"). */
 function folderName(cwd) {
@@ -41,7 +41,7 @@ class SummaryCache {
   }
   flush() {
     if (!this.dirty) return;
-    const tmp = this.file + '.tmp';
+    const tmp = this.file + `.${process.pid}.${Math.random().toString(36).slice(2, 8)}.tmp`; // unique: the server, `orbit archive` and `orbit export` may save at once
     fs.writeFileSync(tmp, JSON.stringify({ v: CACHE_VERSION, entries: Object.fromEntries(this.map) }), { mode: 0o600 });
     fs.renameSync(tmp, this.file);
     this.dirty = false;
@@ -184,6 +184,9 @@ export class Indexer {
   }
 
   get(key) { return this.byKey.get(key) || null; }
+
+  /** Full session records (with hourly usage), for derived views like the usage meter. */
+  all() { return this.byKey ? [...this.byKey.values()] : []; }
 }
 
 const TRIVIAL = /^(\/\S+|resume|continue|go|yes|no|ok|clear|exit|read\b.*\b(handoff|hand-off|claude\.md)\b.*)$/i;
@@ -230,12 +233,13 @@ function mergeTranscript(s, t) {
   s.linesAdded = t.linesAdded;
   s.linesRemoved = t.linesRemoved;
   s.filesTouched = t.filesTouched;
+  s.usage = t.usage || [];
   s.activeHours = [...new Set([...(s.activeHours || []), ...(t.activeHours || [])])].sort((a, b) => a - b);
   if (t.entrypoint) s.origin = originFromEntrypoint(t.entrypoint);
 }
 
 /** List payload: drop heavy fields; say which provider it is and what Orbit can do with it. */
 function light(s) {
-  const { filesTouched, configDir, promptLog, ...rest } = s;
+  const { filesTouched, configDir, promptLog, usage, ...rest } = s;
   return withProvider({ ...rest, transcript: !!s.transcript, filesTouchedCount: filesTouched.length });
 }

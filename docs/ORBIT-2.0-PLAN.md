@@ -1,6 +1,6 @@
 # Orbit 2.0: architecture, gap analysis and implementation plan
 
-Status: **approved 2026-12-21 (see section 8). Phase 0 done; Phase 1 next.**
+Status: **approved 2026-12-21 (see section 8). Phases 0 and 1 done; Phase 2 next.**
 Inputs: the Orbit 2.0 product strategy (ChatGPT), the Orbit redesign brief, community research, and an audit of the current code.
 
 ---
@@ -256,6 +256,15 @@ Each phase is released only when its criteria pass: unit tests, the Playwright a
 - Usage totals match a direct sum over transcript usage records (test). The label never says "remaining".
 - UI audit: zero defects except documented exceptions; WCAG AA contrast in both themes.
 
+**Status: done (2026-12-21).** Results:
+- Glass frame (sidebar: New work, Search, Now, Projects, History, pinned projects, usage, Settings), solid content panel, system fonts, ink accent, theme follows the system (Settings: System/Light/Dark), reduced-transparency fallback.
+- Now: Needs you (Claude's question, capability-aware Answer/Open), Waiting a long time (background agents parked over a week), While you were away / Since you last looked (per-item Seen, Mark all as seen, persisted in the workbook; first visit shows the last 24 hours), Working (plain-language activity), Continue (open items from summaries), Start (hero when quiet), Recently.
+- Usage: hourly tokens per model in the index (cache v4); `/api/v2/usage` (5 hours, week, by project and model, cache reads separate, busiest-5-hours scale); thresholds in the workbook; never "% remaining".
+- Fixes found on real data: long-wait line overflow; raw shell commands in activity lines; sidebar count now matches Needs you.
+- Fixed a real concurrency bug: all 7 atomic writers used a fixed temp-file name, so two Orbit processes saving at once could crash one. Tests now use their own Orbit folder.
+- Checks: 59 unit tests (6 consecutive green runs); 19 end-to-end checks (`npm run test:e2e`, in CI); strict UI audit 78 screens; real-data screenshots light and dark.
+- Not tested: "Answer" on an agent Orbit started (would use the user's Claude account).
+
 ### Phase 2: Projects and Sessions (1.0, part 2)
 
 - Projects list (current state, needs-you count, last activity, pins, idle folded).
@@ -322,7 +331,8 @@ Each phase is released only when its criteria pass: unit tests, the Playwright a
 3. **Minimum Node 22**; CI on 22 and 24.
 4. **The uncommitted 0.6 work rolls into Phase 1.**
 5. **No pricing in the 1.0 architecture.**
-6. **Accent colour chosen in Phase 1 design** from two options.
+6. **Accent colour: Ink (neutral)**, chosen 2026-12-21 over indigo: black primary buttons in light, white in dark; colour reserved for status (teal Waiting, amber Working) and the orange logo.
+7. **Background agents** have no process id in `claude agents --json`; "blocked" means parked and answerable any time. Replace the 3-day cutoff: under 7 days in Needs you, older in a collapsed "Waiting a long time" group with its age (never hidden, never called dead).
 
 ### Original questions
 

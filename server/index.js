@@ -26,6 +26,7 @@ import { Remotes } from './remote.js';
 import { readConfig, writeConfig } from './sources/handoffs.js';
 import { withProvider, capabilitiesOf } from './providers.js';
 import { Workbook } from './store.js';
+import { usageReport } from './usage.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const webDir = path.join(here, '..', 'dist', 'web');
@@ -106,7 +107,45 @@ export async function startServer({ port = 4777, openBrowser = true } = {}) {
     return { ...withProvider(rest), transcript: !!s.transcript, transcriptPath: s.transcript, events, summary: summaries.get(s) };
   });
 
-  // ---- 2.0 read-only additions (existing /api routes stay unchanged) ----------------
+  // ---- 2.0 additions (existing /api routes stay unchanged) ---------------------------
+  // Usage meter: what you used, where it went; never a guess at the provider's limit.
+  app.get('/api/v2/usage', async () => {
+    const names = new Map(indexer.state.projects.map((p) => [p.cwd || '', p.name]));
+    const t = workbook.get('prefs', 'usage-thresholds') || {};
+    return usageReport(indexer.all(), { thresholds: { fiveHour: t.fiveHour, week: t.week }, names });
+  });
+  app.get('/api/v2/prefs', async () => ({ usageThresholds: pickThresholds(workbook.get('prefs', 'usage-thresholds')) }));
+  app.post('/api/v2/prefs', async (req, reply) => {
+    const u = req.body?.usageThresholds;
+    if (!u || typeof u !== 'object') return reply.code(400).send({ error: 'Nothing to save' });
+    const ok = (v) => v == null || (Number.isFinite(v) && v > 0 && v < 1e12);
+    if (!ok(u.fiveHour) || !ok(u.week)) return reply.code(400).send({ error: 'Thresholds must be positive numbers of tokens' });
+    workbook.put('prefs', { id: 'usage-thresholds', fiveHour: u.fiveHour ?? null, week: u.week ?? null });
+    return { usageThresholds: pickThresholds(workbook.get('prefs', 'usage-thresholds')) };
+  });
+  // "What changed since you last looked": a review mark plus per-item acknowledgements.
+  app.get('/api/v2/reviews', async () => {
+    let mark = workbook.get('prefs', 'review-mark');
+    // First visit: show the last day, not the whole history and not nothing.
+    if (!mark) mark = workbook.put('prefs', { id: 'review-mark', since: Date.now() - 24 * 3600e3 });
+    const acks = {};
+    for (const r of workbook.list('reviews')) acks[r.id] = r.at;
+    return { since: mark.since, acks };
+  });
+  app.post('/api/v2/reviews', async (req, reply) => {
+    const b = req.body || {};
+    if (b.all === true) {
+      workbook.put('prefs', { id: 'review-mark', since: Date.now() });
+      for (const r of workbook.list('reviews')) workbook.del('reviews', r.id);
+      return { ok: true };
+    }
+    const keys = Array.isArray(b.keys) ? b.keys.filter((k) => typeof k === 'string' && k.length < 300).slice(0, 500) : [];
+    if (!keys.length) return reply.code(400).send({ error: 'No items to mark as seen' });
+    for (const k of keys) workbook.put('reviews', { id: k });
+    return { ok: true };
+  });
+
+  // ---- 2.0 read-only additions ---------------------------------------------------------
   // Earlier versions of files Claude edited in a session, from Claude Code's file history (index only).
   app.get('/api/v2/session/versions', async (req, reply) => {
     const s = getSession(req.query.key);
@@ -429,6 +468,8 @@ export async function startServer({ port = 4777, openBrowser = true } = {}) {
 }
 
 /** Local + remote sessions and folders in one list, newest first, live first. */
+function pickThresholds(t) { return { fiveHour: t?.fiveHour ?? null, week: t?.week ?? null }; }
+
 function mergeRemote(state, remotes) {
   const rs = remotes.sessions();
   if (!rs.length) return {};
@@ -479,7 +520,7 @@ function writeRetention(days) {
   const backup = `${file}.orbit-backup-${Date.now()}`;
   if (fs.existsSync(file)) fs.copyFileSync(file, backup);
   data.cleanupPeriodDays = days;
-  const tmp = `${file}.orbit-tmp`;
+  const tmp = `${file}.orbit-${process.pid}-${Math.random().toString(36).slice(2, 8)}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n');
   JSON.parse(fs.readFileSync(tmp, 'utf8'));
   fs.renameSync(tmp, file);
