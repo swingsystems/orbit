@@ -1271,3 +1271,20 @@ button.now-row:hover { background: color-mix(in srgb, var(--text) 4%, transparen
 #sec-working { color: var(--amber); }
 .now-sec[aria-labelledby=sec-needs] .now-card { border-left: 3px solid var(--teal); background: linear-gradient(90deg, var(--teal-soft), transparent 45%), var(--s1); }
 .now-card.soft { border-left: 3px solid var(--act); background: var(--s1); }
+
+/* Now, calm state (2026-12-22): Continue and Start side by side, then This week. */
+.now-lead { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 24px; align-items: start; margin-bottom: 8px; }
+.now-lead > .now-sec { margin: 0; }
+.now-sec.week { margin: 18px 0 26px; }
+.week-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--s1); overflow: hidden; }
+.week-list li + li { border-top: 1px solid var(--line); }
+.week-row { display: grid; grid-template-columns: minmax(120px, 200px) minmax(0, 1fr); grid-template-areas: 'name state' 'name last'; column-gap: 18px; row-gap: 2px; width: 100%; text-align: left; border: none; border-radius: 0; background: none; padding: 10px 14px; white-space: normal; }
+.week-row:hover:not(:disabled) { background: var(--act-soft); }
+.week-name { grid-area: name; font-weight: 600; align-self: center; overflow-wrap: anywhere; }
+.week-state { grid-area: state; display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--dim); }
+.week-last { grid-area: last; font-size: 13px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wk-wait { color: var(--teal); font-weight: 600; }
+.wk-work { color: var(--amber); font-weight: 600; }
+@media (max-width: 640px) { .week-row { grid-template-columns: 1fr; grid-template-areas: 'name' 'state' 'last'; } }
+/* Welcome card: text takes the full width on narrow screens; the buttons wrap below it. */
+.welcome > .grow { flex: 1 1 320px; min-width: 0; }

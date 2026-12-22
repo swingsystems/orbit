@@ -380,6 +380,8 @@ Each phase is released only when its criteria pass: unit tests, the Playwright a
 
 9. **Colour carries meaning** (2026-12-22, revises 6): the user found the all-ink UI flat. Three clearly separated text tones (text / secondary / details), section headings in full text colour at 15px, a grey page behind white cards; indigo (`--act`) for everything clickable that is not a primary button and for selected navigation; status colours on sections (Needs you teal, Working amber, Continue edged indigo). Primary buttons stay ink.
 
+10. **Now adapts to the ideal user's three questions** (2026-12-22): what waits or runs, where did I leave off, what happened this week. When something waits, Needs you leads. When nothing does, Continue and Start sit side by side at the top, then "This week" (projects active in 7 days: running/waiting, sessions, tokens, last result). Parked agents move below; the welcome card hides after three visits.
+
 8. **The classic board stays permanently** (2026-12-22), as a Start page choice in Settings › Appearance. New designs ship next to the old ones; nothing is retired without approval.
 
 ### Original questions

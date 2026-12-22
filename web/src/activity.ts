@@ -16,6 +16,9 @@ export function plainCommand(c: string) {
     x = x.replace(/^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S+)\s+)+/, '').replace(/^cd\s+(?:"[^"]*"|'[^']*'|\S+)\s*(?:&&|;)\s*/, '').trim();
     if (x === before) break;
   }
+  // An inline script (python3 - <<'EOF' …, node -e "…") reads as code: name the program instead.
+  const inline = x.match(/^(\S+)\s+(?:-\s*)?(?:<<-?\s*['"]?\w+|-[ec]\s)/);
+  if (inline) return `a ${inline[1].split('/').pop()} script`;
   const first = x.split(/\s*(?:&&|\|\||;|\|)\s*/)[0] || x;
   // Output plumbing (2>&1, > file, 2>/dev/null) is noise to a reader.
   return first.replace(/\s+\d?>>?\s*&?\S+/g, '').replace(/\s+/g, ' ').trim();

@@ -99,6 +99,39 @@ export function Home() {
   ].join(' ');
   const recent = data.sessions.filter((s) => !s.live && s.transcript && s.key !== cont?.key).slice(0, 5);
   const awayFor = review ? now - review.since : 0;
+  // Nothing waits for you: continuing and starting lead the page, then where the week went.
+  const calm = needCount === 0;
+
+  const continueCard = cont && (
+    <section className="now-sec" aria-labelledby="sec-continue">
+      <h3 id="sec-continue" className="now-label">Continue where you left off</h3>
+      <article className="now-card soft">
+        <p className="now-k">{nameOf(cont.cwd)} · {ago(cont.lastActiveAt)}</p>
+        <h4>{data.headlines?.[cont.key] ?? cont.displayTitle}</h4>
+        {(ev[cont.key]?.summary?.open?.length ?? 0) > 0
+          ? <ul className="now-open">{ev[cont.key]!.summary!.open.slice(0, 3).map((x, i) => <li key={i}>{x}</li>)}</ul>
+          : cont.lastPrompt ? <p className="now-q">Your last request: “{clipWords(cont.lastPrompt, 160)}”</p> : null}
+        <div className="now-acts">
+          <button className="primary" disabled={!o.canTerm} onClick={() => o.resume(cont)}>Continue</button>
+          <button className="ghost" onClick={() => o.openSession(cont)}>See what happened</button>
+        </div>
+      </article>
+    </section>
+  );
+  const longFold = blockedLong.length > 0 && (
+    <section className="now-sec">
+      <button className="now-fold" aria-expanded={longOpen} onClick={() => setLongOpen((v) => !v)}>
+        <span aria-hidden>{longOpen ? '▾' : '▸'}</span> Waiting a long time ({blockedLong.length})
+        <span className="faint"> · background agents parked for more than a week; they can still be answered</span>
+      </button>
+      {longOpen && blockedLong.map((j) => (
+        <div key={j.id} className="now-row">
+          <div className="now-row-main"><b>{j.name ?? j.intent ?? 'Background agent'}</b><span>{j.needs ? clipWords(j.needs, 120) : 'Waiting for your answer'} · {ago(new Date(j.updatedAt).getTime())}</span></div>
+          <button className="small" disabled={!o.canTerm} onClick={() => o.attachJob(j.id, j.name ?? undefined)}>Answer</button>
+        </div>
+      ))}
+    </section>
+  );
 
   return (
     <div className="now">
@@ -114,7 +147,14 @@ export function Home() {
 
         {data.retention.days < 90 && <RetentionNote days={data.retention.days} file={data.retention.file} archived={!!data.archive?.enabled} />}
 
-        {quiet && <Composer hero />}
+        {calm && quiet && !cont && <Composer hero />}
+        {calm && (cont || !quiet) && (
+          <div className="now-lead">
+            {continueCard}
+            <Composer />
+          </div>
+        )}
+        {calm && <ThisWeek nameOf={nameOf} />}
 
         <div className="now-grid">
           <div className="now-main">
@@ -151,20 +191,7 @@ export function Home() {
               </section>
             )}
 
-            {blockedLong.length > 0 && (
-              <section className="now-sec">
-                <button className="now-fold" aria-expanded={longOpen} onClick={() => setLongOpen((v) => !v)}>
-                  <span aria-hidden>{longOpen ? '▾' : '▸'}</span> Waiting a long time ({blockedLong.length})
-                  <span className="faint"> · background agents parked for more than a week; they can still be answered</span>
-                </button>
-                {longOpen && blockedLong.map((j) => (
-                  <div key={j.id} className="now-row">
-                    <div className="now-row-main"><b>{j.name ?? j.intent ?? 'Background agent'}</b><span>{j.needs ? clipWords(j.needs, 120) : 'Waiting for your answer'} · {ago(new Date(j.updatedAt).getTime())}</span></div>
-                    <button className="small" disabled={!o.canTerm} onClick={() => o.attachJob(j.id, j.name ?? undefined)}>Answer</button>
-                  </div>
-                ))}
-              </section>
-            )}
+            {!calm && longFold}
 
             {changes.length > 0 && (
               <section className="now-sec" aria-labelledby="sec-changed">
@@ -183,7 +210,8 @@ export function Home() {
               </section>
             )}
 
-            {!quiet && <Composer />}
+            {!calm && <Composer />}
+            {calm && longFold}
           </div>
 
           <div className="now-side">
@@ -208,22 +236,7 @@ export function Home() {
               </section>
             )}
 
-            {cont && (
-              <section className="now-sec" aria-labelledby="sec-continue">
-                <h3 id="sec-continue" className="now-label">Continue where you left off</h3>
-                <article className="now-card soft">
-                  <p className="now-k">{nameOf(cont.cwd)} · {ago(cont.lastActiveAt)}</p>
-                  <h4>{data.headlines?.[cont.key] ?? cont.displayTitle}</h4>
-                  {(ev[cont.key]?.summary?.open?.length ?? 0) > 0
-                    ? <ul className="now-open">{ev[cont.key]!.summary!.open.slice(0, 3).map((x, i) => <li key={i}>{x}</li>)}</ul>
-                    : cont.lastPrompt ? <p className="now-q">Your last request: “{clipWords(cont.lastPrompt, 160)}”</p> : null}
-                  <div className="now-acts">
-                    <button className="primary" disabled={!o.canTerm} onClick={() => o.resume(cont)}>Continue</button>
-                    <button className="ghost" onClick={() => o.openSession(cont)}>See what happened</button>
-                  </div>
-                </article>
-              </section>
-            )}
+            {!calm && continueCard}
 
             {recent.length > 0 && (
               <section className="now-sec" aria-labelledby="sec-recent">
@@ -241,6 +254,55 @@ export function Home() {
     </div>
   );
 }
+
+/** Where the week went: projects with sessions in the last 7 days, what is running, what was done last, tokens used. */
+function ThisWeek({ nameOf }: { nameOf: (cwd: string | null | undefined) => string }) {
+  const o = useOrbit();
+  const [tok, setTok] = useState<Map<string, number> | null>(null);
+  const [total, setTotal] = useState(0);
+  const [all, setAll] = useState(false);
+  useEffect(() => { api.usage().then((u) => { setTok(new Map(u.week.byProject.map((p) => [p.cwd ?? '', p.tokens]))); setTotal(u.week.tokens); }).catch(() => {}); }, []);
+  const now = Date.now();
+  const rows = useMemo(() => {
+    const by = new Map<string, Session[]>();
+    for (const s of o.data.sessions) {
+      if (!s.cwd || s.machine || now - s.lastActiveAt > WEEK) continue;
+      if (!by.has(s.cwd)) by.set(s.cwd, []);
+      by.get(s.cwd)!.push(s);
+    }
+    return [...by.entries()].map(([cwd, list]) => {
+      const last = list.reduce((a, b) => (b.lastActiveAt > a.lastActiveAt ? b : a));
+      return { cwd, list, last, live: list.filter((s) => s.live).length, waiting: list.filter(isWaiting).length };
+    }).sort((a, b) => b.live - a.live || b.last.lastActiveAt - a.last.lastActiveAt);
+  }, [o.data.sessions]);
+  if (!rows.length) return null;
+  const shown = all ? rows : rows.slice(0, 6);
+  return (
+    <section className="now-sec week" aria-labelledby="sec-week">
+      <div className="now-label-row">
+        <h3 id="sec-week" className="now-label">This week</h3>
+        <span className="faint small">{rows.length} project{rows.length === 1 ? '' : 's'}{total ? ` · ${compactTokens(total)} tokens` : ''}</span>
+      </div>
+      <ul className="week-list">
+        {shown.map((r) => (
+          <li key={r.cwd}>
+            <button className="week-row" onClick={() => o.openProject(r.cwd)}>
+              <span className="week-name">{nameOf(r.cwd)}</span>
+              <span className="week-state">
+                {r.waiting ? <span className="wk-wait">● {r.waiting} waiting</span> : r.live ? <span className="wk-work">● {r.live} working</span> : null}
+                <span>{r.list.length} session{r.list.length === 1 ? '' : 's'}</span>
+                {tok?.get(r.cwd) ? <span>{compactTokens(tok.get(r.cwd)!)} tokens</span> : null}
+              </span>
+              <span className="week-last">Last: {o.data.headlines?.[r.last.key] ?? r.last.displayTitle} · {ago(r.last.lastActiveAt)}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      {rows.length > 6 && <button className="linkish now-more" onClick={() => setAll((v) => !v)}>{all ? 'Show fewer' : `Show ${rows.length - 6} more`}</button>}
+    </section>
+  );
+}
+const compactTokens = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n));
 
 function RetentionNote({ days, file, archived }: { days: number; file: string; archived: boolean }) {
   const o = useOrbit();
@@ -295,14 +357,22 @@ function Composer({ hero = false }: { hero?: boolean }) {
 /** Shown once, on the first visit, to someone who already has sessions: where things are. */
 function Welcome() {
   const o = useOrbit();
-  const [seen, setSeen] = useState(() => { try { return localStorage.getItem('orbit.welcomed') === '1'; } catch { return true; } });
+  // Shown until "Got it", or for your first three visits at most: an experienced user should not keep seeing it.
+  const [seen, setSeen] = useState(() => {
+    try {
+      if (localStorage.getItem('orbit.welcomed') === '1') return true;
+      const v = Number(localStorage.getItem('orbit.visits') || 0) + 1;
+      localStorage.setItem('orbit.visits', String(v));
+      return v > 3;
+    } catch { return true; }
+  });
   if (seen) return null;
   const done = () => { try { localStorage.setItem('orbit.welcomed', '1'); } catch {} setSeen(true); };
   const n = o.data.sessions.length, p = o.data.projects.length;
   return (
     <section className="welcome" aria-label="Welcome to Orbit">
       <div className="grow">
-        <h3>Orbit found {n} conversation{n === 1 ? '' : 's'} in {p} project{p === 1 ? '' : 's'}.</h3>
+        <h3>Orbit found {n} session{n === 1 ? '' : 's'} in {p} project{p === 1 ? '' : 's'}.</h3>
         <p><b>Now</b> (this page) shows what needs you and what is running. <b>Projects</b> shows where each piece of work stands and how to continue it. <b>History</b> finds anything you or Claude said.</p>
         {o.data.archive?.enabled === false && <p className="faint">Claude Code deletes sessions after {o.data.retention.days} days. <button className="linkish" onClick={() => o.openSettings('storage')}>Keep copies in Orbit</button></p>}
       </div>
