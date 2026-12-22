@@ -86,12 +86,52 @@ function TabButton({ t }: { t: Tab }) {
   );
 }
 
+const MORE_STEP = 20;          // "Show more" pages a folder this many at a time
+const RECENT_PAGE = 50;        // Recent view pages this many at a time
+const STALE_DAYS = 30;         // folders idle longer than this fold into "older folders"
+const DAY = 864e5;
+
+function lsGet(k: string) { try { return localStorage.getItem(k); } catch { return null; } }
+function lsSet(k: string, v: string) { try { localStorage.setItem(k, v); } catch {} }
+
+/** Today / Yesterday / Previous 7 days / Previous 30 days / month name / year: the buckets people scan by. */
+function bucket(ts: number, now: number) {
+  const d0 = new Date(now); d0.setHours(0, 0, 0, 0);
+  const t = d0.getTime();
+  if (ts >= t) return 'Today';
+  if (ts >= t - DAY) return 'Yesterday';
+  if (ts >= t - 7 * DAY) return 'Previous 7 days';
+  if (ts >= t - 30 * DAY) return 'Previous 30 days';
+  const d = new Date(ts);
+  return d.getFullYear() === d0.getFullYear() ? d.toLocaleString(undefined, { month: 'long' }) : String(d.getFullYear());
+}
+
+function Leaf({ s, activeKey, folder }: { s: Session; activeKey?: string; folder?: string }) {
+  const o = useOrbit();
+  return (
+    <li className={`tleaf ${s.key === activeKey ? 'on' : ''} ${status(s)}`} onClick={() => o.openSession(s)}>
+      <Dot s={s} />
+      <div className="tleaf-main">
+        <Clip text={s.displayTitle} />
+        <span className="tleaf-meta">{folder ? `${folder} · ` : ''}{ORIGIN_LABEL[s.origin]} · {ago(s.lastActiveAt)}{!s.transcript && s.origin !== 'desktop' ? ' · prompts only' : ''}</span>
+      </div>
+      <span onClick={(e) => e.stopPropagation()}><InfoTip onOpen={() => o.openSession(s)}><SessionTip s={s} /></InfoTip></span>
+    </li>
+  );
+}
+
 function Tree({ activeProject, activeKey }: { activeProject: string | null; activeKey?: string }) {
   const o = useOrbit();
   const [open, setOpen] = useState<Record<string, boolean>>({});
-  const [more, setMore] = useState<Record<string, boolean>>({});
+  const [shown, setShown] = useState<Record<string, number>>({});
+  const [mode, setModeState] = useState<'folders' | 'recent'>(() => (lsGet('orbit.tree.mode') === 'recent' ? 'recent' : 'folders'));
+  const [pins, setPins] = useState<string[]>(() => { try { return JSON.parse(lsGet('orbit.tree.pins') ?? '[]'); } catch { return []; } });
+  const [showOld, setShowOld] = useState(false);
+  const [recentN, setRecentN] = useState(RECENT_PAGE);
   const scroller = useRef<HTMLDivElement>(null);
   const q = o.treeFilter;
+  const setMode = (m: 'folders' | 'recent') => { setModeState(m); lsSet('orbit.tree.mode', m); scroller.current?.scrollTo({ top: 0 }); };
+  const togglePin = (cwd: string) => setPins((x) => { const n = x.includes(cwd) ? x.filter((c) => c !== cwd) : [...x, cwd]; lsSet('orbit.tree.pins', JSON.stringify(n)); return n; });
 
   const groups = useMemo(() => {
     const by = new Map<string, Session[]>();
@@ -106,54 +146,119 @@ function Tree({ activeProject, activeKey }: { activeProject: string | null; acti
       .map((p) => ({ p, items: by.get(p.cwd ?? '')! }));
   }, [o.data, q]);
 
+  // Pinned first; then folders active in the last month (or live, or open now); the rest fold away.
+  const { pinned, recent, older } = useMemo(() => {
+    const cutoff = Date.now() - STALE_DAYS * DAY;
+    const pinned: typeof groups = [], recent: typeof groups = [], older: typeof groups = [];
+    for (const g of groups) {
+      const k = g.p.cwd ?? '';
+      if (pins.includes(k)) pinned.push(g);
+      else if (q || g.p.live > 0 || k === activeProject || g.p.lastActiveAt >= cutoff) recent.push(g);
+      else older.push(g);
+    }
+    return { pinned, recent, older };
+  }, [groups, pins, q, activeProject]);
+
+  const flat = useMemo(() => (mode === 'recent' ? groups.flatMap((g) => g.items).sort((a, b) => b.lastActiveAt - a.lastActiveAt) : []), [mode, groups]);
+  const folderName = useMemo(() => new Map(o.data.projects.map((p) => [p.cwd ?? '', p.name])), [o.data.projects]);
+
   useEffect(() => {
     if (!o.projectFocus) return;
+    setModeState('folders');
     setOpen((x) => ({ ...x, [o.projectFocus!]: true }));
+    setShowOld(true);
     requestAnimationFrame(() => scroller.current?.querySelector(`[data-cwd="${CSS.escape(o.projectFocus!)}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
   }, [o.projectFocus]);
 
+  useEffect(() => setRecentN(RECENT_PAGE), [q]);
+
+  const isOpenFor = (k: string, live: number) => (q ? true : open[k] ?? (live > 0 || k === activeProject));
+  const anyOpen = groups.some((g) => isOpenFor(g.p.cwd ?? '', g.p.live));
+  const total = groups.reduce((a, g) => a + g.items.length, 0);
+
+  const folder = ({ p, items }: (typeof groups)[number]) => {
+    const k = p.cwd ?? '';
+    const isOpen = isOpenFor(k, p.live);
+    const n = q ? items.length : shown[k] ?? PER_PROJECT;
+    const list = items.slice(0, n);
+    const left = items.length - list.length;
+    const pinnedHere = pins.includes(k);
+    return (
+      <div key={k} className={`tnode ${k === activeProject ? 'here' : ''}`} data-cwd={k}>
+        <div className="tnode-head">
+          <button className="tnode-toggle" onClick={() => setOpen((x) => ({ ...x, [k]: !isOpen }))} aria-expanded={isOpen}>
+            <span className="caret">{isOpen ? '▾' : '▸'}</span>
+            <Clip className="tnode-name" text={p.name} />
+            {p.live > 0 && <span className="dot busy" />}
+            <span className="count">{items.length}</span>
+          </button>
+          {p.cwd && <button className={`tnode-pin ${pinnedHere ? 'on' : ''}`} title={pinnedHere ? 'Unpin folder' : 'Pin folder to the top'} aria-label={pinnedHere ? `Unpin ${p.name}` : `Pin ${p.name}`} aria-pressed={pinnedHere} onClick={() => togglePin(k)}>{pinnedHere ? '★' : '☆'}</button>}
+          {p.cwd && <button className="tnode-open" title="Open folder overview" onClick={() => o.openProject(p)}>›</button>}
+        </div>
+        {isOpen && (
+          <ul>
+            {list.map((s) => <Leaf key={s.key} s={s} activeKey={activeKey} />)}
+            {left > 0 && (
+              <li className="tmore">
+                <button className="linkish" onClick={() => setShown((x) => ({ ...x, [k]: n + MORE_STEP }))}>Show {Math.min(MORE_STEP, left)} more</button>
+                {left > MORE_STEP && <span className="faint small"> · {left} left · <button className="linkish" onClick={() => o.openProject(p)}>see all</button></span>}
+              </li>
+            )}
+          </ul>
+        )}
+      </div>
+    );
+  };
+
+  let lastBucket = '';
+  const now = Date.now();
   return (
     <aside className="tree">
       <div className="tree-head">
         <input className="field" placeholder="Filter sessions" value={q} onChange={(e) => o.setTreeFilter(e.target.value)} />
-        {q && <p className="dim small">{groups.reduce((a, g) => a + g.items.length, 0)} matches in {groups.length} folders</p>}
+        <div className="tree-tools">
+          <div className="seg" role="tablist" aria-label="Group sessions">
+            <button role="tab" aria-selected={mode === 'folders'} className={mode === 'folders' ? 'on' : ''} onClick={() => setMode('folders')}>Folders</button>
+            <button role="tab" aria-selected={mode === 'recent'} className={mode === 'recent' ? 'on' : ''} onClick={() => setMode('recent')}>Recent</button>
+          </div>
+          <span className="faint small grow">{q ? `${total} matches` : `${total} sessions`}</span>
+          {mode === 'folders' && anyOpen && !q && (
+            <button className="ghost small icon-btn" title="Collapse all folders" aria-label="Collapse all folders"
+              onClick={() => setOpen(Object.fromEntries(groups.map((g) => [g.p.cwd ?? '', false])))}>⊟</button>
+          )}
+        </div>
       </div>
       <div className="tree-body" ref={scroller}>
-        {groups.map(({ p, items }) => {
-          const k = p.cwd ?? '';
-          const isOpen = q ? true : open[k] ?? (p.live > 0 || k === activeProject);
-          const list = more[k] || q ? items : items.slice(0, PER_PROJECT);
-          return (
-            <div key={k} className={`tnode ${k === activeProject ? 'here' : ''}`} data-cwd={k}>
-              <div className="tnode-head">
-                <button className="tnode-toggle" onClick={() => setOpen((x) => ({ ...x, [k]: !isOpen }))} aria-expanded={isOpen}>
-                  <span className="caret">{isOpen ? '▾' : '▸'}</span>
-                  <Clip className="tnode-name" text={p.name} />
-                  {p.live > 0 && <span className="dot busy" />}
-                  <span className="count">{items.length}</span>
+        {mode === 'folders' && (
+          <>
+            {pinned.length > 0 && <p className="tsec">Pinned</p>}
+            {pinned.map(folder)}
+            {pinned.length > 0 && recent.length > 0 && <p className="tsec">Folders</p>}
+            {recent.map(folder)}
+            {older.length > 0 && (
+              <>
+                <button className="tsec tsec-btn" onClick={() => setShowOld((v) => !v)} aria-expanded={showOld}>
+                  <span className="caret">{showOld ? '▾' : '▸'}</span> {older.length} older folder{older.length === 1 ? '' : 's'}
+                  <span className="faint"> · idle {STALE_DAYS}+ days</span>
                 </button>
-                {p.cwd && <button className="tnode-open" title="Open folder overview" onClick={() => o.openProject(p)}>›</button>}
-              </div>
-              {isOpen && (
-                <ul>
-                  {list.map((s) => (
-                    <li key={s.key} className={`tleaf ${s.key === activeKey ? 'on' : ''} ${status(s)}`} onClick={() => o.openSession(s)}>
-                      <Dot s={s} />
-                      <div className="tleaf-main">
-                        <Clip text={s.displayTitle} />
-                        <span className="tleaf-meta">{ORIGIN_LABEL[s.origin]} · {ago(s.lastActiveAt)}{!s.transcript && s.origin !== 'desktop' ? ' · prompts only' : ''}</span>
-                      </div>
-                      <span onClick={(e) => e.stopPropagation()}><InfoTip onOpen={() => o.openSession(s)}><SessionTip s={s} /></InfoTip></span>
-                    </li>
-                  ))}
-                  {!q && !more[k] && items.length > PER_PROJECT && (
-                    <li className="tmore"><button className="linkish" onClick={() => setMore((x) => ({ ...x, [k]: true }))}>Show {items.length - PER_PROJECT} more</button></li>
-                  )}
-                </ul>
-              )}
-            </div>
-          );
-        })}
+                {showOld && older.map(folder)}
+              </>
+            )}
+          </>
+        )}
+        {mode === 'recent' && (
+          <ul className="tflat">
+            {flat.slice(0, recentN).map((s) => {
+              const b = bucket(s.lastActiveAt, now);
+              const head = b !== lastBucket ? <li key={`b-${b}`} className="tsec" role="presentation">{b}</li> : null;
+              lastBucket = b;
+              return [head, <Leaf key={s.key} s={s} activeKey={activeKey} folder={folderName.get(s.cwd ?? '') ?? 'No folder'} />];
+            })}
+            {flat.length > recentN && (
+              <li className="tmore"><button className="linkish" onClick={() => setRecentN((n) => n + RECENT_PAGE)}>Show {Math.min(RECENT_PAGE, flat.length - recentN)} more</button><span className="faint small"> · {flat.length - recentN} left</span></li>
+            )}
+          </ul>
+        )}
         {groups.length === 0 && <p className="dim pad">No sessions match “{q}”.</p>}
       </div>
     </aside>

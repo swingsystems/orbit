@@ -36,6 +36,8 @@ Live sessions (an amber ring orbits the ones working; teal means waiting for you
 ### Workspace
 A project tree on the left, tabs in the middle — full conversations with search and tool calls, or **real terminals** — and details on the right: cost, tokens, model, branch, lines changed, files edited, and copy-paste resume commands.
 
+Built for hundreds of sessions: switch the tree between **Folders** and **Recent** (Today, Yesterday, Previous 7 days…), pin the folders you use most, and folders idle for 30+ days fold into one row. Long folders load 20 sessions at a time and keep their name pinned while you scroll.
+
 ![Workspace: project tree, conversation, session details](docs/screenshots/workspace.jpg)
 
 - **Resume** any session that still has a transcript, in the right folder, in one click.
