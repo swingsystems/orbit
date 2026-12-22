@@ -21,7 +21,7 @@ export function UsageMeter() {
   return (
     <div className="usage">
       <button className={`usage-card ${u.over.fiveHour || u.over.week ? 'over' : ''}`} onClick={() => setOpen((v) => !v)} aria-expanded={open}
-        title="Tokens recorded in your conversations. Orbit cannot see Anthropic's limits.">
+        title="Tokens recorded in your sessions. Orbit cannot see Anthropic's limits.">
         <span className="usage-row"><span>Last 5 hours</span><b>{tokens(u.fiveHour.tokens)}</b></span>
         <span className="usage-bar" aria-hidden><i style={{ width: `${fivePct * 100}%` }} /></span>
         <span className="usage-row"><span>This week</span><b>{tokens(u.week.tokens)}</b></span>

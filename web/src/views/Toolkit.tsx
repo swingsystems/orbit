@@ -71,7 +71,7 @@ export function Toolkit() {
       <div className="tk-inner">
         <header className="tk-head">
           <div>
-            <h1>Tools</h1>
+            <h1>Plugins &amp; MCP</h1>
             <p className="dim">What Claude Code can use on this computer. Read-only — change things in Claude Code with <code>/plugin</code>, <code>/mcp</code> and <code>/hooks</code>.</p>
           </div>
           <div className="tk-check">

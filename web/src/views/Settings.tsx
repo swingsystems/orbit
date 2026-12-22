@@ -14,7 +14,7 @@ import { avatarColor, initials, tildify } from '../util';
 
 export const SECTIONS = [
   ['appearance', 'Appearance'], ['notifications', 'Notifications'], ['summaries', 'AI summaries'], ['storage', 'Storage'],
-  ['privacy', 'Privacy'], ['computers', 'Other computers'], ['tools', 'Tools'], ['keyboard', 'Keyboard'], ['about', 'About'],
+  ['privacy', 'Privacy'], ['computers', 'Remote machines'], ['tools', 'Plugins & MCP'], ['keyboard', 'Keyboard'], ['about', 'About'],
 ] as const;
 export type Section = (typeof SECTIONS)[number][0];
 
@@ -100,9 +100,9 @@ function Storage() {
   return (
     <>
       <section className="set-sec">
-        <h2>How long Claude Code keeps conversations</h2>
-        <p>Claude Code deletes conversations after <b>{r.days} days</b>{r.explicit ? '' : ' (its default)'}. This is Claude Code's own setting (<code>cleanupPeriodDays</code> in <code>{tildify(r.file, o.home)}</code>).</p>
-        <Choice label="Keep conversations for" value={String(r.days)} onPick={(v) => setAsk(Number(v))}
+        <h2>How long Claude Code keeps sessions</h2>
+        <p>Claude Code deletes sessions after <b>{r.days} days</b>{r.explicit ? '' : ' (its default)'}. This is Claude Code's own setting (<code>cleanupPeriodDays</code> in <code>{tildify(r.file, o.home)}</code>).</p>
+        <Choice label="Keep sessions for" value={String(r.days)} onPick={(v) => setAsk(Number(v))}
           options={[['30', '30 days'], ['90', '90 days'], ['365', '1 year'], ['1095', '3 years']]} />
         {ask != null && ask !== r.days && (
           <div className="set-confirm" role="group" aria-label="Confirm">
@@ -152,7 +152,7 @@ function Privacy() {
       <p>Everything Orbit reads stays on this computer. AI summaries are the only thing sent anywhere, and only when you turn them on.</p>
       <ul className="consent">
         <li><b>Private project:</b> left out of search results, AI summaries and the text Orbit writes to start a new session. You still see its sessions.</li>
-        <li><b>Delete Orbit's copies:</b> removes Orbit's backup of a project's conversations. Claude Code's own files are not touched, and Orbit stops backing that project's sessions up.</li>
+        <li><b>Delete Orbit's copies:</b> removes Orbit's backup of a project's sessions. Claude Code's own files are not touched, and Orbit stops backing that project's sessions up.</li>
       </ul>
       {!ex ? <p className="dim">Loading…</p> : (
         <ul className="set-plist">
@@ -185,7 +185,7 @@ function Privacy() {
 }
 
 const KEYS: [string, string][] = [
-  ['⌘K', 'Search everything, or jump to a project, session or action'], ['/', 'Find in History'],
+  ['⌘K', 'Search everything, or jump to a project, session or action'], ['/', 'Search history'],
   ['G then N', 'Now'], ['G then P', 'Projects'], ['G then H', 'History'], ['G then T', 'Timeline'], ['G then ,', 'Settings'],
   ['⌘↵', 'Start the work you described'], ['Esc', 'Close a dialog'],
 ];
@@ -209,7 +209,7 @@ function About() {
       <p>Orbit is an independent open-source project. It is not made by or affiliated with Anthropic. “Claude” and “Claude Code” are trademarks of Anthropic, PBC.</p>
       {o.data.account && <div className="set-acct"><span className="small faint">Claude account on this computer</span><AccountChip a={o.data.account} /></div>}
       <ul className="consent">
-        <li><b>What Orbit reads:</b> Claude Code's files on this computer (conversations, memory, settings). It changes them only when you ask it to (restore a session, change how long conversations are kept).</li>
+        <li><b>What Orbit reads:</b> Claude Code's files on this computer (sessions, memory, settings). It changes them only when you ask it to (restore a session, change how long conversations are kept).</li>
         <li><b>Where Orbit keeps its own data:</b> <code>~/.orbit</code>.</li>
         <li><b>Network:</b> Orbit listens only on this computer (127.0.0.1). It sends nothing anywhere unless you turn on AI summaries or add another computer.</li>
       </ul>

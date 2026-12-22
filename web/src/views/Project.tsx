@@ -46,8 +46,8 @@ export function ProjectPage({ cwd }: { cwd: string }) {
   const notes = [...d.notes].sort((a, b) => b.mtime - a.mtime);
   const knowledgeCount = (d.memory?.instructions.length ?? 0) + (d.memory?.notes.length ?? 0) + notes.length;
   const tabs: [TabId, string, number | null][] = [
-    ['overview', 'Overview', null], ['conversations', 'Conversations', sessions.length], ['outputs', 'Outputs', d.outputs.length],
-    ['knowledge', 'Knowledge', knowledgeCount], ['decisions', 'Decisions', dec?.decisions.length ?? null], ['more', 'More', null],
+    ['overview', 'Overview', null], ['conversations', 'Sessions', sessions.length], ['outputs', 'Files', d.outputs.length],
+    ['knowledge', 'Memory', knowledgeCount], ['decisions', 'Decisions', dec?.decisions.length ?? null], ['more', 'More', null],
   ];
 
   return (
@@ -96,11 +96,11 @@ export function ProjectPage({ cwd }: { cwd: string }) {
               {open.length > 0 && <><h3 className="now-label">Still open</h3><ul className="open-list">{open.map((x, i) => <li key={i}>{x}</li>)}</ul></>}
             </section>
             <aside className="proj-side">
-              <h3 className="now-label">Recent conversations</h3>
+              <h3 className="now-label">Recent sessions</h3>
               {sessions.slice(0, 5).map((s) => <SessionRow key={s.key} s={s} headline={o.data.headlines?.[s.key]} compact />)}
               {notes.length > 0 && (
                 <>
-                  <h3 className="now-label" style={{ marginTop: 20 }}>Notes and plans</h3>
+                  <h3 className="now-label" style={{ marginTop: 20 }}>Handoffs & plans</h3>
                   {notes.slice(0, 3).map((h) => <NoteRow key={h.id} h={h} />)}
                 </>
               )}
@@ -117,7 +117,7 @@ export function ProjectPage({ cwd }: { cwd: string }) {
 
         {tab === 'outputs' && (
           <section className="proj-sec">
-            <p className="faint proj-note">Files Claude edited in this project, as recorded in its conversations. Earlier versions of each file are listed in a session's Changes tab.</p>
+            <p className="faint proj-note">Files Claude edited in this project, as recorded in its sessions. Earlier versions of each file are listed in a session's Changes tab.</p>
             {d.outputs.length === 0 && <p className="dim">Claude has not edited files here yet.</p>}
             <ul className="out-list">
               {d.outputs.map((f) => {
@@ -141,7 +141,7 @@ export function ProjectPage({ cwd }: { cwd: string }) {
         {tab === 'knowledge' && (
           <div className="proj-grid">
             <section className="proj-sec">
-              <h3 className="now-label">What Claude remembers here</h3>
+              <h3 className="now-label">Memory</h3>
               {d.memory?.instructions.map((f) => (
                 <div key={f.id} className="kn-row"><b>Project rules</b><span>{f.file} · read at the start of every session</span><button className="small ghost" onClick={() => api.revealMemory(f.id).catch((e) => o.flash(e.message))}>Show file</button></div>
               ))}
@@ -152,7 +152,7 @@ export function ProjectPage({ cwd }: { cwd: string }) {
               <button className="linkish" onClick={() => o.setPage('memory')}>Everything Claude knows, across projects</button>
             </section>
             <aside className="proj-side">
-              <h3 className="now-label">Notes and plans</h3>
+              <h3 className="now-label">Handoffs & plans</h3>
               {notes.length ? notes.map((h) => <NoteRow key={h.id} h={h} />) : <p className="dim">No notes yet. Write one from a session (Handoff note) to make continuing easier.</p>}
             </aside>
           </div>
@@ -172,7 +172,7 @@ export function ProjectPage({ cwd }: { cwd: string }) {
         {tab === 'more' && (
           <div className="proj-grid">
             <section className="proj-sec">
-              <h3 className="now-label">What Claude can use here</h3>
+              <h3 className="now-label">Plugins, MCP and skills</h3>
               {p.cwd && <FolderToolkit cwd={p.cwd} />}
             </section>
             <aside className="proj-side">

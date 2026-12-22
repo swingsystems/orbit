@@ -25,7 +25,7 @@ export function MachinesStrip() {
             <span key={m.name}> · <span className={`dot ${m.ok ? 'ok' : m.ok === false ? 'bad' : 'ended'}`} aria-hidden /> {m.name} {m.ok ? <span className="dim">{m.sessions} sessions</span> : m.ok === false ? <span className="amber">can't connect</span> : <span className="dim">checking…</span>}</span>
           ))}
         </span>
-      ) : <span><b>Other computers</b> <span className="dim">· see sessions from a server or another laptop over ssh</span></span>}
+      ) : <span><b>Remote machines</b> <span className="dim">· see sessions from a server or another laptop over ssh</span></span>}
       <span className="link">{ms.length ? 'Manage' : 'Add a machine'}</span>
     </button>
   );

@@ -245,10 +245,10 @@ export function Home() {
 function RetentionNote({ days, file, archived }: { days: number; file: string; archived: boolean }) {
   const o = useOrbit();
   const keep = async () => {
-    if (!window.confirm(`Keep Claude Code conversations for 1 year instead of ${days} days?\n\nOrbit backs up ${file} first, then sets cleanupPeriodDays to 365.`)) return;
+    if (!window.confirm(`Keep Claude Code sessions for 1 year instead of ${days} days?\n\nOrbit backs up ${file} first, then sets cleanupPeriodDays to 365.`)) return;
     try { await api.setRetention(365); o.flash('Conversations are now kept for 1 year.'); } catch (e) { o.flash((e as Error).message); }
   };
-  return <p className="now-banner">Claude Code deletes conversations after {days} days.{archived ? ' Orbit keeps a copy of each one.' : ''} <button className="linkish" onClick={keep}>Keep them for a year</button></p>;
+  return <p className="now-banner">Claude Code deletes sessions after {days} days.{archived ? ' Orbit keeps a copy of each one.' : ''} <button className="linkish" onClick={keep}>Keep them for a year</button></p>;
 }
 
 /** Start new work in plain words. The hero version is the page when nothing else is going on. */
@@ -304,7 +304,7 @@ function Welcome() {
       <div className="grow">
         <h3>Orbit found {n} conversation{n === 1 ? '' : 's'} in {p} project{p === 1 ? '' : 's'}.</h3>
         <p><b>Now</b> (this page) shows what needs you and what is running. <b>Projects</b> shows where each piece of work stands and how to continue it. <b>History</b> finds anything you or Claude said.</p>
-        {o.data.archive?.enabled === false && <p className="faint">Claude Code deletes conversations after {o.data.retention.days} days. <button className="linkish" onClick={() => o.openSettings('storage')}>Keep copies in Orbit</button></p>}
+        {o.data.archive?.enabled === false && <p className="faint">Claude Code deletes sessions after {o.data.retention.days} days. <button className="linkish" onClick={() => o.openSettings('storage')}>Keep copies in Orbit</button></p>}
       </div>
       <div className="welcome-acts">
         <button onClick={() => { done(); o.showProjects(); }}>See projects</button>

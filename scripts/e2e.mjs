@@ -95,7 +95,7 @@ try {
   check(rowsP >= 3, `Projects lists projects (${rowsP})`);
   await page.locator('.prow-main', { hasText: 'acme-api' }).first().click(); await page.waitForTimeout(1200);
   const tabsP = (await page.locator('.proj-tabs button').allInnerTexts()).map((t) => t.replace(/\s*\d+$/, '').trim());
-  check(tabsP.join('|') === 'Overview|Conversations|Outputs|Knowledge|Decisions|More', `project tabs: ${tabsP.join(', ')}`);
+  check(tabsP.join('|') === 'Overview|Sessions|Files|Memory|Decisions|More', `project tabs: ${tabsP.join(', ')}`);
   check(await page.locator('.crumbs').innerText().then((t) => /Projects\s*›\s*acme-api/.test(t)), 'breadcrumb shows Projects › acme-api');
   // Parity: every 0.5 folder action is on the project page; a session is one click away.
   for (const label of ['New session', 'Shell', 'Show in folder', 'Continue']) check(await page.getByRole('button', { name: label, exact: true }).count() >= 1, `project page offers "${label}"`);
@@ -132,14 +132,14 @@ try {
   const acme = (await api('/api/index')).body.projects.find((x) => x.name === 'acme-api').cwd;
   await page.locator('.side-nav button', { hasText: 'History' }).click(); await page.waitForTimeout(600);
   const hist = await page.locator('.libnav button').allInnerTexts();
-  check(hist.join('|') === 'Find|Timeline|Kept by Orbit|Notes and plans|Background and cloud|What Claude knows', `History views: ${hist.join(', ')}`);
-  await page.locator('.libnav button', { hasText: 'Kept by Orbit' }).click(); await page.waitForTimeout(600);
+  check(hist.join('|') === 'Search|Timeline|Deleted sessions|Handoffs & plans|Background agents|Memory', `History views: ${hist.join(', ')}`);
+  await page.locator('.libnav button', { hasText: 'Deleted sessions' }).click(); await page.waitForTimeout(600);
   const keptRows = await page.locator('.kept-list li').count();
-  check(keptRows >= 1, `Kept by Orbit lists conversations Claude Code deleted (${keptRows})`);
+  check(keptRows >= 1, `Deleted sessions lists sessions Claude Code deleted (${keptRows})`);
   // Settings is a page with every section, and the 0.5 Toolkit page lands in Settings › Tools.
   await page.locator('.side-settings').click(); await page.waitForTimeout(500);
   const secs = await page.locator('.settings .libnav button').allInnerTexts();
-  check(secs.join('|') === 'Appearance|Notifications|AI summaries|Storage|Privacy|Other computers|Tools|Keyboard|About', `Settings sections: ${secs.join(', ')}`);
+  check(secs.join('|') === 'Appearance|Notifications|AI summaries|Storage|Privacy|Remote machines|Plugins & MCP|Keyboard|About', `Settings sections: ${secs.join(', ')}`);
   for (const sname of secs) { await page.locator('.settings .libnav button', { hasText: new RegExp(`^${sname}$`) }).click(); await page.waitForTimeout(350); }
   check(/not made by or affiliated with Anthropic/.test(await page.locator('.set-page').innerText()), 'About states Orbit is independent of Anthropic');
   // Privacy: a private project never appears in search, summaries or the brief.
@@ -189,7 +189,7 @@ try {
   await page.locator('.side-nav button', { hasText: 'Projects' }).click(); await page.waitForTimeout(500);
   await page.locator('.crumbs button', { hasText: /^Projects$/ }).click(); await page.waitForTimeout(500); // Projects remembers where you were
   await page.locator('.prow-main', { hasText: 'acme-api' }).first().click(); await page.waitForTimeout(1000);
-  await page.locator('.proj-tabs button', { hasText: 'Conversations' }).click(); await page.waitForTimeout(300);
+  await page.locator('.proj-tabs button', { hasText: /^Sessions/ }).click(); await page.waitForTimeout(300);
   await page.locator('.srow-main', { hasText: 'Orders endpoint latency' }).first().click(); await page.waitForTimeout(1500);
   const labels = await page.locator('.outcomes .olabel').allInnerTexts();
   check(labels.includes('Verified') && labels.includes('Reported'), `session shows evidence labels (${labels.join(', ')})`);
@@ -219,7 +219,7 @@ try {
   const disk1 = fsx.readFileSync(path.join(fh, vs[0].backup), 'utf8'), disk2 = fsx.readFileSync(path.join(fh, vs[1].backup), 'utf8');
   check(cmp.from.text === disk1 && cmp.to.text === disk2 && applyOps(cmp.from.text, cmp.diff.hunks).join('\n') + '\n' === disk2, 'version compare matches Claude Code\'s file history exactly');
   await page.locator('.crumbs button', { hasText: 'acme-api' }).click(); await page.waitForTimeout(800);
-  await page.locator('.proj-tabs button', { hasText: 'Conversations' }).click(); await page.waitForTimeout(300);
+  await page.locator('.proj-tabs button', { hasText: /^Sessions/ }).click(); await page.waitForTimeout(300);
   await page.locator('.srow-main', { hasText: 'Orders endpoint latency' }).first().click(); await page.waitForTimeout(1200);
   await page.getByRole('button', { name: 'Changes', exact: true }).click(); await page.waitForTimeout(600);
   await page.getByRole('button', { name: 'Compare with version 2' }).click(); await page.waitForTimeout(700);

@@ -33,7 +33,7 @@ try {
   await p.getByRole('button', { name: 'Continue', exact: true }).click(); await p.waitForTimeout(400);
   await p.getByRole('button', { name: 'Review the summary' }).click(); await p.waitForTimeout(400); await shot('continue');
   await p.getByRole('button', { name: 'Close' }).click();
-  await nav('History'); await p.locator('.libnav button', { hasText: /^Find$/ }).click(); await p.locator('input[aria-label=Search]').fill('rate limit'); await p.waitForTimeout(900); await shot('history');
-  await p.locator('.libnav button', { hasText: 'Kept by Orbit' }).click(); await p.waitForTimeout(700); await shot('kept');
+  await nav('History'); await p.locator('.libnav button', { hasText: /^Search$/ }).click(); await p.locator('input[aria-label=Search]').fill('rate limit'); await p.waitForTimeout(900); await shot('history');
+  await p.locator('.libnav button', { hasText: 'Deleted sessions' }).click(); await p.waitForTimeout(700); await shot('kept');
   await p.locator('.side-settings').click(); await p.locator('.settings .libnav button', { hasText: /^Privacy$/ }).click(); await p.waitForTimeout(700); await shot('settings');
 } finally { await browser.close(); server.kill(); }

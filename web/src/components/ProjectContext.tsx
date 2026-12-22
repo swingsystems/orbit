@@ -30,13 +30,13 @@ export function ProjectContext({ cwd, s, onNote }: { cwd: string | null | undefi
     <div className="pctx">
       {next && (
         <div className="pctx-next">
-          <p className="eyebrow">Next step here</p>
+          <p className="eyebrow">Next step</p>
           <p>{next.text}</p>
           {next.act && <button className="linkish" disabled={next.act.disabled} onClick={next.act.run}>{next.act.label}</button>}
         </div>
       )}
       <div className="pctx-sec">
-        <p className="eyebrow">What Claude remembers here <button className="linkish" onClick={() => o.setPage('memory')}>See all</button></p>
+        <p className="eyebrow">Memory <button className="linkish" onClick={() => o.setPage('memory')}>See all</button></p>
         {groups == null ? <p className="dim small">Reading…</p> : (
           <>
             {g?.instructions.map((f) => <div key={f.id} className="pctx-item"><b>Project rules</b><span>{f.file} · read at the start of every session</span></div>)}
@@ -46,7 +46,7 @@ export function ProjectContext({ cwd, s, onNote }: { cwd: string | null | undefi
         )}
       </div>
       <div className="pctx-sec">
-        <p className="eyebrow">What Claude can use here</p>
+        <p className="eyebrow">Plugins, MCP and skills</p>
         <FolderToolkit cwd={cwd} />
       </div>
       {p && p.costUSD > 0 && (

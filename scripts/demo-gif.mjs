@@ -42,16 +42,16 @@ try {
   await wait(2600);   // Now
   await click(p.locator('.side-nav button', { hasText: 'Projects' }), 1600);
   await click(p.locator('.prow-main', { hasText: 'acme-api' }).first(), 2200);
-  for (const t of ['Conversations', 'Outputs', 'Knowledge']) await click(p.locator('.proj-tabs button', { hasText: t }).first(), 1300);
+  for (const t of ['Sessions', 'Files', 'Memory']) await click(p.locator('.proj-tabs button', { hasText: t }).first(), 1300);
   await click(p.locator('.crumbs button', { hasText: 'Projects' }), 800);
   await click(p.locator('.prow-main', { hasText: 'marketing-site' }).first(), 1400);
   await click(p.getByRole('button', { name: 'Continue', exact: true }), 1600);
   await click(p.getByRole('button', { name: 'Review the summary' }), 2600);
   await click(p.getByRole('button', { name: 'Close' }), 600);
   await click(p.locator('.side-nav button', { hasText: 'History' }), 600);
-  await click(p.locator('.libnav button', { hasText: /^Find$/ }), 400);
+  await click(p.locator('.libnav button', { hasText: /^Search$/ }), 400);
   await p.locator('input[aria-label=Search]').pressSequentially('rate limit', { delay: 90 }); await wait(2000);
-  await click(p.locator('.libnav button', { hasText: 'Kept by Orbit' }), 1800);
+  await click(p.locator('.libnav button', { hasText: 'Deleted sessions' }), 1800);
   await click(p.locator('.side-settings'), 500);
   await click(p.locator('.settings .libnav button', { hasText: /^Privacy$/ }), 2200);
   await p.keyboard.press(process.platform === 'darwin' ? 'Meta+k' : 'Control+k'); await wait(500);

@@ -13,7 +13,7 @@ npx orbit-cc --demo     # try it on sample data first
 
 Requires Node 22+. Works on macOS, Windows and Linux. Nothing leaves your computer unless you turn on AI summaries.
 
-![Orbit in 45 seconds: Now, a project page, Continue with context, Find, Kept by Orbit, Privacy and the command palette](docs/demo.gif)
+![Orbit in 45 seconds: Now, a project page, Continue with context, Search, Deleted sessions, Privacy and the command palette](docs/demo.gif)
 
 ---
 
@@ -38,34 +38,34 @@ What needs you, what is working, and what to pick up next. Agents waiting for an
 ### Projects
 Every folder Claude Code has worked in, with what it is doing now or last achieved. Each project has a page:
 
-- **Overview:** where it stands (from the latest AI summary, labelled as reported, with its source), what is still open, recent conversations, notes.
-- **Conversations, Outputs** (files Claude edited, by session), **Knowledge** (CLAUDE.md, memory, notes and plans), **Decisions**, **More** (tools, usage, folder).
+- **Overview:** where it stands (from the latest AI summary, labelled as reported, with its source), what is still open, recent sessions, notes.
+- **Sessions, Files** (files Claude edited, by session), **Memory** (CLAUDE.md, saved memories, handoffs and plans), **Decisions** (each with its source message), **More** (plugins and MCP, usage, folder).
 - **Continue:** Orbit recommends how to carry on, with its reasons: answer the running session, resume the last one, continue from your note, or start fresh with a summary. The summary is shown in full and editable; exactly that text is sent.
 
 A session opens in the workbench: the conversation, a **Changes** tab with the earlier file versions Claude Code saved, and the built-in terminal.
 
-![A project page: where it stands, what is open, recent conversations](docs/screenshots/project.jpg)
+![A project page: where it stands, what is open, recent sessions](docs/screenshots/project.jpg)
 
 ![Continue: a recommendation with reasons, and the exact text a new session receives](docs/screenshots/continue.jpg)
 
 ### History
-- **Find:** every prompt, reply, note and plan, filtered by kind, folder and date; results open at the matching message.
+- **Search:** every prompt, reply, note and plan, filtered by kind, folder and date; results open at the matching message.
 - **Timeline:** one lane per project.
-- **Kept by Orbit:** conversations Claude Code deleted after its cleanup period. Read them, put them back so `claude --resume` works, or delete Orbit's copy.
-- **Notes and plans, Background and cloud** agents, **What Claude knows** (memory and CLAUDE.md).
+- **Deleted sessions:** sessions Claude Code deleted after its cleanup period. Read them, restore them so `claude --resume` works, or delete Orbit's copy.
+- **Handoffs & plans, Background agents** agents, **Memory** (memory and CLAUDE.md).
 
-![Find: results across sessions, notes and plans](docs/screenshots/history.jpg)
+![Search: results across sessions, handoffs and plans](docs/screenshots/history.jpg)
 
 ### Settings
-Appearance, notifications (waiting for you, finished), AI summaries, storage (how long Claude Code keeps conversations, Orbit's archive), privacy, other computers over ssh, tools (MCP servers, plugins, skills, hooks, connectors), keyboard, about.
+Appearance, notifications (waiting for you, finished), AI summaries, storage (how long Claude Code keeps sessions, Orbit's archive), privacy, remote machines over ssh, plugins & MCP (MCP servers, plugins, skills, hooks, connectors), keyboard, about.
 
-**Privacy:** mark a project private and it is left out of search results, AI summaries and the text Orbit writes to start a new session. You can also delete Orbit's copies of a project's conversations; Claude Code's own files are never touched.
+**Privacy:** mark a project private and it is left out of search results, AI summaries and the text Orbit writes to start a new session. You can also delete Orbit's copies of a project's sessions; Claude Code's own files are never touched.
 
 ![Settings › Privacy](docs/screenshots/settings.jpg)
 
 ### Everywhere
 - **⌘K:** jump to any project, session, note or setting. One more ↵ searches inside every conversation.
-- **Keyboard:** `G N` Now, `G P` Projects, `G H` History, `G T` Timeline, `G ,` Settings, `/` Find.
+- **Keyboard:** `G N` Now, `G P` Projects, `G H` History, `G T` Timeline, `G ,` Settings, `/` Search.
 - **Light and dark,** following your computer unless you pick one.
 - **The classic 0.5 board** stays available in Settings › Appearance until 1.0 is final.
 
@@ -75,7 +75,7 @@ Claude Code deletes transcripts after `cleanupPeriodDays` (30 by default). Orbit
 **Restoring** puts the original files back where Claude Code looks, so `claude --resume` works again:
 
 - **Resume** any session, deleted or not. Orbit restores it first.
-- **Put back in Claude Code** in History › Kept by Orbit, or **Restore all** in Settings › Storage.
+- **Restore** in History › Deleted sessions, or **Restore all** in Settings › Storage.
 - From a terminal: `orbit restore <session-id>` or `orbit restore --all`.
 - On a new computer: copy `~/.orbit/archive` over, then run `orbit restore --all`.
 
@@ -149,7 +149,7 @@ npm run demo
 - [x] Opt-in AI summaries per session (runs through your own `claude`)
 - [x] Transcript archive so nothing is lost to cleanup, with one-click restore
 - [x] Background sessions, cloud sessions and memory
-- [x] Other computers over ssh
+- [x] Remote machines over ssh
 - [x] Session → handoff note
 - [x] 2.0: Now, Projects, History, Settings; continue with context; usage windows; private projects
 - [ ] Decisions with sources, evidence labels, file version compare

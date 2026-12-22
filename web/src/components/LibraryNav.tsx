@@ -4,7 +4,7 @@ import { useOrbit } from '../ctx';
 /** Everything for looking back lives in the Library, under plain names. */
 export const LIBRARY: Page[] = ['search', 'timeline', 'kept', 'handoffs', 'agents', 'memory'];
 const LABEL: Record<string, string> = {
-  search: 'Find', timeline: 'Timeline', kept: 'Kept by Orbit', handoffs: 'Notes and plans', agents: 'Background and cloud', memory: 'What Claude knows',
+  search: 'Search', timeline: 'Timeline', kept: 'Deleted sessions', handoffs: 'Handoffs & plans', agents: 'Background agents', memory: 'Memory',
 };
 
 export function LibraryNav({ page }: { page: Page }) {

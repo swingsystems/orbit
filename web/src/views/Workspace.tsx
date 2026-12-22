@@ -411,7 +411,7 @@ function HandoffList({ cwd }: { cwd: string | null | undefined }) {
   if (!list.length) return null;
   return (
     <div className="hlinks">
-      <p className="eyebrow">Notes in this project · {list.length}</p>
+      <p className="eyebrow">Handoffs in this project · {list.length}</p>
       {list.slice(0, 5).map((h) => (
         <div key={h.id} className="hlink">
           <button className="hlink-main" onClick={() => o.openHandoff(h)}>

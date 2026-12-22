@@ -5,7 +5,7 @@ import { bytes } from '../components/Archive';
 import { ago, avatarColor, initials } from '../util';
 
 /*
- * Kept by Orbit: conversations Claude Code has deleted that Orbit still has. Read them, put them back so
+ * Deleted sessions: conversations Claude Code has deleted that Orbit still has. Read them, put them back so
  * `claude --resume` works again, or delete Orbit's copy (after a confirmation that says what is lost).
  */
 export function Kept() {
@@ -32,14 +32,14 @@ export function Kept() {
   return (
     <div className="kept">
       <header className="kept-head">
-        <h2>Kept by Orbit</h2>
+        <h2>Deleted sessions</h2>
         <p className="faint">
-          Claude Code deletes conversations after {o.data.retention.days} days. {a?.enabled === false ? 'Orbit\'s backup is off, so nothing new is being kept.' : 'Orbit keeps a compressed copy of each one.'}
+          Claude Code deletes sessions after {o.data.retention.days} days. {a?.enabled === false ? 'Orbit\'s backup is off, so nothing new is being kept.' : 'Orbit keeps a compressed copy of each one.'}
           {' '}<button className="linkish" onClick={() => o.openSettings('storage')}>Storage settings</button>
         </p>
       </header>
       {!total ? (
-        <p className="dim">Nothing here yet. When Claude Code deletes an old conversation, Orbit's copy shows up here and you can still read, search and resume it.</p>
+        <p className="dim">Nothing here yet. When Claude Code deletes an old session, Orbit's copy shows up here and you can still read, search and resume it.</p>
       ) : groups.map(([cwd, list]) => {
         const name = names.get(cwd) ?? (cwd.split(/[\\/]/).filter(Boolean).pop() || 'No folder');
         return (
@@ -52,11 +52,11 @@ export function Kept() {
                     <b>{o.data.headlines?.[s.key] ?? s.displayTitle}</b>
                     <span className="faint small">{ago(s.lastActiveAt)} · {s.prompts ?? s.userTurns ?? 0} prompts · {bytes(s.archive!.gzBytes)}</span>
                   </button>
-                  <button className="ghost small" disabled={!!busy} onClick={() => restore(s)}>{busy === s.key ? 'Working…' : 'Put back in Claude Code'}</button>
+                  <button className="ghost small" disabled={!!busy} onClick={() => restore(s)}>{busy === s.key ? 'Working…' : 'Restore'}</button>
                   <button className="ghost small" disabled={!!busy} onClick={() => setConfirm(s.key)} aria-label={`Delete Orbit's copy of ${s.displayTitle}`}>Delete</button>
                   {confirm === s.key && (
                     <div className="set-confirm" role="group" aria-label="Confirm delete">
-                      <span>Claude Code already deleted this conversation, so Orbit's copy is the last one. Delete it for good?</span>
+                      <span>Claude Code already deleted this session, so Orbit's copy is the last one. Delete it for good?</span>
                       <button className="ghost small" onClick={() => setConfirm(null)}>Cancel</button>
                       <button className="danger small" disabled={!!busy} onClick={() => forget(s)}>Delete for good</button>
                     </div>
