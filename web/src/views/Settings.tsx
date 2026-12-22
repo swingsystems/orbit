@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { api } from '../api';
+import { api, type Sources } from '../api';
 import { useOrbit } from '../ctx';
 import { AccountChip } from '../components/AccountChip';
 import { ArchivePanel, bytes } from '../components/Archive';
@@ -14,7 +14,7 @@ import { avatarColor, initials, tildify } from '../util';
 
 export const SECTIONS = [
   ['appearance', 'Appearance'], ['notifications', 'Notifications'], ['summaries', 'AI summaries'], ['storage', 'Storage'],
-  ['privacy', 'Privacy'], ['computers', 'Remote machines'], ['tools', 'Plugins & MCP'], ['keyboard', 'Keyboard'], ['about', 'About'],
+  ['privacy', 'Privacy'], ['sources', 'Other tools'], ['computers', 'Remote machines'], ['tools', 'Plugins & MCP'], ['keyboard', 'Keyboard'], ['about', 'About'],
 ] as const;
 export type Section = (typeof SECTIONS)[number][0];
 
@@ -35,6 +35,7 @@ export function Settings() {
           {sec === 'summaries' && <SummariesPanel inline onClose={() => {}} />}
           {sec === 'storage' && <Storage />}
           {sec === 'privacy' && <Privacy />}
+          {sec === 'sources' && <OtherTools />}
           {sec === 'computers' && <MachinesPanel inline onClose={() => {}} />}
           {sec === 'tools' && <Toolkit />}
           {sec === 'keyboard' && <Keyboard />}
@@ -180,6 +181,87 @@ function Privacy() {
           })}
         </ul>
       )}
+    </section>
+  );
+}
+
+const CAPS: [string, (c: Sources['providers'][number]['capabilities']) => boolean][] = [
+  ['Read the conversation', (c) => c.conversation], ['Resume', (c) => c.resume], ['Answer from Orbit', (c) => c.reply !== 'none'],
+  ['Working / waiting status', (c) => c.live], ['Earlier file versions', (c) => c.versions], ['Token usage', (c) => c.usage !== 'none'],
+];
+
+/** Codex and ChatGPT: read-only, and the table says exactly what Orbit can and cannot do with each. */
+function OtherTools() {
+  const o = useOrbit();
+  const [src, setSrc] = useState<Sources | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState(false);
+  useEffect(() => { api.sources().then(setSrc).catch((e) => o.flash(e.message)); }, []);
+  const setCodex = async (on: boolean) => {
+    setBusy('codex');
+    try { setSrc(await api.setSources({ codex: on })); await o.reload(); } catch (e) { o.flash((e as Error).message); } finally { setBusy(null); }
+  };
+  const pick = async (f: File | undefined) => {
+    if (!f) return;
+    setBusy('import');
+    try {
+      const r = await api.importChatGPT(f);
+      setSrc(r.sources); await o.reload();
+      o.flash(`Imported ${r.added} new and ${r.updated} updated conversation${r.added + r.updated === 1 ? '' : 's'}.${r.skippedEmpty ? ` ${r.skippedEmpty} empty ones skipped.` : ''}`);
+    } catch (e) { o.flash((e as Error).message); } finally { setBusy(null); }
+  };
+  const remove = async () => {
+    setBusy('remove');
+    try { const r = await api.removeChatGPT(); setSrc(r.sources); setConfirm(false); await o.reload(); o.flash(`Deleted ${r.removed} imported conversation${r.removed === 1 ? '' : 's'} from Orbit.`); }
+    catch (e) { o.flash((e as Error).message); } finally { setBusy(null); }
+  };
+  if (!src) return <section className="set-sec"><h2>Other tools</h2><p className="dim">Loading…</p></section>;
+  const cx = src.codex, n = src.chatgpt.conversations;
+  return (
+    <section className="set-sec">
+      <h2>Other tools</h2>
+      <p>Orbit can show your work in other AI tools beside Claude Code. It only reads them: it never changes their files and never sends anything to them.</p>
+
+      <h3 className="set-h3">Codex</h3>
+      {cx.found ? (
+        <>
+          <label className="set-row">
+            <span className="grow"><b>Show Codex sessions</b><span className="faint small set-sub">Read from Codex's session files on this computer{cx.enabled ? ` · ${cx.sessions} session${cx.sessions === 1 ? '' : 's'}${cx.helpers ? `, plus ${cx.helpers} helper thread${cx.helpers === 1 ? '' : 's'} shown inside them` : ''}` : ''}.</span></span>
+            <span className="set-switch"><input type="checkbox" checked={cx.enabled} disabled={busy === 'codex'} onChange={(e) => setCodex(e.target.checked)} aria-label="Show Codex sessions" /><span>{cx.enabled ? 'On' : 'Off'}</span></span>
+          </label>
+          {cx.unreadable > 0 && <p className="small amber">{cx.unreadable} compressed Codex session{cx.unreadable === 1 ? '' : 's'} need Node.js 22.15 or newer to read.</p>}
+        </>
+      ) : <p className="dim small">Codex is not set up on this computer (no session folder found).</p>}
+
+      <h3 className="set-h3">ChatGPT</h3>
+      <p className="small">Import a ChatGPT data export to search your ChatGPT conversations here. In ChatGPT, open Settings › Data controls › Export data; ChatGPT emails you a zip. Choose that zip, or the conversations.json inside it.</p>
+      <div className="set-row">
+        <span className="grow"><b>{n ? `${n} conversation${n === 1 ? '' : 's'} imported` : 'Nothing imported yet'}</b>
+          <span className="faint small set-sub">{n && src.chatgpt.importedAt ? `Last import ${new Date(src.chatgpt.importedAt).toLocaleDateString()}. Importing again updates them and keeps the rest.` : 'Kept in Orbit\'s folder on this computer only.'}</span></span>
+        <label className={`btn-file small${busy ? ' disabled' : ''}`}>
+          {busy === 'import' ? 'Importing…' : n ? 'Import again…' : 'Choose export…'}
+          <input type="file" accept=".zip,.json,application/zip,application/json" disabled={!!busy} onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ''; }} />
+        </label>
+        {n > 0 && <button className="ghost small" disabled={!!busy} onClick={() => setConfirm(true)}>Delete imported</button>}
+      </div>
+      {confirm && (
+        <div className="set-confirm" role="group" aria-label="Confirm deleting imported ChatGPT conversations">
+          <span>Delete Orbit's copy of {n} ChatGPT conversation{n === 1 ? '' : 's'}? Your conversations in ChatGPT are not affected; you can import the export again later.</span>
+          <button className="ghost small" onClick={() => setConfirm(false)}>Cancel</button>
+          <button className="danger small" disabled={busy === 'remove'} onClick={remove}>{busy === 'remove' ? 'Deleting…' : 'Delete imported'}</button>
+        </div>
+      )}
+
+      <h3 className="set-h3">What Orbit can do with each</h3>
+      <div className="set-matrix-wrap">
+        <table className="set-matrix">
+          <thead><tr><th scope="col">Where it ran</th>{CAPS.map(([l]) => <th key={l} scope="col">{l}</th>)}</tr></thead>
+          <tbody>{src.providers.map((p) => (
+            <tr key={p.id}><th scope="row">{p.label}</th>{CAPS.map(([l, f]) => <td key={l}>{f(p.capabilities) ? <span aria-label="Yes">✓</span> : <span className="faint" aria-label="No">—</span>}</td>)}</tr>
+          ))}</tbody>
+        </table>
+      </div>
+      <p className="small faint">Orbit never offers an action a tool does not support. Resume needs the session's folder and transcript; Answer works for sessions running in Orbit's own terminals. Codex usage is counted on its own and never added to your Claude usage.</p>
     </section>
   );
 }

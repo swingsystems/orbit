@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process';
 import { ensureOrbitDir } from './config.js';
 import { which, spawnSpec, cleanEnv } from './pty.js';
 import { loadSearchText } from './sources/transcripts.js';
+import { capabilitiesOf } from './providers.js';
 import { readConfig, writeConfig } from './sources/handoffs.js';
 
 const CACHE_VERSION = 1;
@@ -29,7 +30,8 @@ Write in the user's language. Be specific (names of files, commands, services). 
 
 /** Sessions → compact text: metadata, then prompts and replies, middle trimmed when long. */
 export function buildInput(s, entries) {
-  const lines = entries.map((e) => `${e.kind === 'prompt' ? 'USER' : 'CLAUDE'}: ${e.text.length > PER_MSG ? e.text.slice(0, PER_MSG) + ' […]' : e.text}`);
+  const who = s.origin === 'codex' ? 'CODEX' : s.origin === 'chatgpt' ? 'CHATGPT' : 'CLAUDE';
+  const lines = entries.map((e) => `${e.kind === 'prompt' ? 'USER' : who}: ${e.text.length > PER_MSG ? e.text.slice(0, PER_MSG) + ' […]' : e.text}`);
   let body = lines.join('\n\n');
   if (body.length > MAX_INPUT) {
     // Keep the start (the goal) and most of the end (where it landed).
@@ -40,6 +42,8 @@ export function buildInput(s, entries) {
     body = [...head, `[… ${lines.length - head.length - tail.length} messages omitted …]`, ...tail].join('\n\n');
   }
   const meta = [
+    s.origin === 'codex' && 'Tool: OpenAI Codex (not Claude Code)',
+    s.origin === 'chatgpt' && 'Tool: ChatGPT conversation (imported; no project folder)',
     s.cwd && `Folder: ${s.cwd}`,
     s.gitBranch && `Branch: ${s.gitBranch}`,
     s.startedAt && `Dates: ${new Date(s.startedAt).toISOString().slice(0, 16)} to ${new Date(s.lastActiveAt).toISOString().slice(0, 16)}`,
@@ -132,7 +136,7 @@ export class Summarizer {
 
   /** Sessions worth summarizing that have no summary yet (or a stale one), newest first, with a size estimate. */
   candidates() {
-    const list = [...this.indexer.byKey.values()].filter((s) => !s.live && (s.transcript || s.promptLog?.length > 1) && !this.isExcluded(s.cwd))
+    const list = [...this.indexer.byKey.values()].filter((s) => !s.live && (s.transcript || s.promptLog?.length > 1) && !this.isExcluded(s.cwd) && capabilitiesOf(s).summarize === 'auto')
       .filter((s) => { const it = this.items[s.key]; return !it || it.sig !== signature(s); })
       .sort((a, b) => b.lastActiveAt - a.lastActiveAt);
     let chars = 0;

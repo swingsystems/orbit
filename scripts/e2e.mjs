@@ -139,7 +139,7 @@ try {
   // Settings is a page with every section, and the 0.5 Toolkit page lands in Settings › Tools.
   await page.locator('.side-settings').click(); await page.waitForTimeout(500);
   const secs = await page.locator('.settings .libnav button').allInnerTexts();
-  check(secs.join('|') === 'Appearance|Notifications|AI summaries|Storage|Privacy|Remote machines|Plugins & MCP|Keyboard|About', `Settings sections: ${secs.join(', ')}`);
+  check(secs.join('|') === 'Appearance|Notifications|AI summaries|Storage|Privacy|Other tools|Remote machines|Plugins & MCP|Keyboard|About', `Settings sections: ${secs.join(', ')}`);
   for (const sname of secs) { await page.locator('.settings .libnav button', { hasText: new RegExp(`^${sname}$`) }).click(); await page.waitForTimeout(350); }
   check(/not made by or affiliated with Anthropic/.test(await page.locator('.set-page').innerText()), 'About states Orbit is independent of Anthropic');
   // Privacy: a private project never appears in search, summaries or the brief.
@@ -244,6 +244,59 @@ try {
   const dsug = (await api('/api/v2/project/objectives?cwd=' + encodeURIComponent(dp))).body.suggested[0];
   await api('/api/v2/objectives', { action: 'dismiss', id: dsug.id, cwd: dp, sessions: dsug.sessions });
   check(!(await api('/api/v2/project/objectives?cwd=' + encodeURIComponent(dp))).body.suggested.some((x) => x.id === dsug.id), '"Not related" is remembered');
+
+  // ---- Phase 5: other tools (Codex read from its files, ChatGPT from an import) -------------------
+  const idx5 = (await api('/api/index')).body;
+  const cx = idx5.sessions.find((x) => x.displayTitle === 'OpenAPI examples for rate-limit headers');
+  check(cx?.provider === 'codex' && cx.origin === 'codex' && !cx.resumable, 'a Codex session is listed, marked Codex, and not resumable');
+  check(!idx5.sessions.some((x) => /header names/.test(x.firstPrompt || '')), 'Codex helper threads are not listed as sessions');
+  check(idx5.projects.some((x) => x.name === 'Queue research'), 'a Codex project folder shows the name Codex gives it');
+  check(idx5.sessions.filter((x) => x.origin === 'chatgpt').length === 3 && !idx5.projects.some((x) => x.origins?.chatgpt), 'imported ChatGPT conversations are listed, but not as a project');
+  const res5 = await api('/api/terminals', { mode: 'resume', key: cx.key });
+  check(res5.status === 400, `the server refuses to resume a Codex session (${res5.status})`);
+  check((await api(`/api/v2/session/compare?key=${encodeURIComponent(cx.key)}&path=x&version=1`)).status === 404, 'no file-version compare for Codex sessions');
+  const cev = (await api('/api/v2/session/evidence?key=' + encodeURIComponent(cx.key))).body;
+  check(cev.checks?.length === 2 && cev.checks[0].ok === false && cev.checks[1].ok === true, `Codex test runs are read with their real exit codes (${cev.checks?.map((c) => c.ok).join(', ')})`);
+  const use5 = (await api('/api/v2/usage')).body;
+  check(use5.otherTools?.[0]?.provider === 'codex' && use5.otherTools[0].weekTokens > 0 && !use5.week.byModel.some((m) => /gpt/.test(m.model)), 'Codex tokens are reported beside Claude usage, never added in');
+  await page.goto(link.replace(/\/auth.*/, '/')); await page.waitForSelector('.side');
+  await page.locator('.side-nav button', { hasText: 'Projects' }).click(); await page.waitForTimeout(500);
+  await page.locator('.crumbs button', { hasText: /^Projects$/ }).click().catch(() => {}); await page.waitForTimeout(500);
+  await page.locator('.prow-main', { hasText: 'acme-api' }).first().click(); await page.waitForTimeout(1000);
+  await page.locator('.proj-tabs button', { hasText: /^Sessions/ }).click(); await page.waitForTimeout(300);
+  const crow = page.locator('.srow', { hasText: 'OpenAPI examples for rate-limit headers' }).first();
+  check(await crow.count() === 1 && await crow.getByRole('button', { name: 'Resume' }).count() === 0, 'the Codex session row offers no Resume');
+  await crow.locator('.srow-main').click(); await page.waitForTimeout(1500);
+  await page.getByRole('checkbox', { name: /Show tool calls/ }).check().catch(() => {}); await page.waitForTimeout(400);
+  const conv = await page.locator('.spane').innerText().catch(() => '');
+  check(/contract tests/.test(conv) && /exec_command/.test(conv), `the Codex conversation reads in the session pane, commands included${/contract tests/.test(conv) && /exec_command/.test(conv) ? '' : ': ' + conv.slice(0, 400).replace(/\n/g, ' / ')}`);
+  // Settings › Other tools: Codex switch, ChatGPT import, the capability table.
+  await page.goto(link.replace(/\/auth.*/, '/')); await page.waitForSelector('.side');
+  await page.evaluate(() => { location.hash = ''; });
+  await page.keyboard.press('g'); await page.keyboard.press(','); await page.waitForTimeout(600);
+  await page.locator('.libnav button', { hasText: 'Other tools' }).click(); await page.waitForTimeout(600);
+  const mtx = await page.locator('.set-matrix tbody tr').allInnerTexts();
+  const rowOf = (name) => (mtx.find((t) => t.startsWith(name)) || '').split('\t').slice(1);
+  check(rowOf('Codex').length === 6 && rowOf('Codex')[0] === '✓' && rowOf('Codex').slice(1, 5).every((c) => c === '—'), `the table says Codex can be read but not resumed or answered (${rowOf('Codex').join(' ')})`);
+  check(rowOf('ChatGPT').filter((c) => c === '✓').length === 1, 'the table says ChatGPT can only be read');
+  check(rowOf('Claude Code')[1] === '✓' && rowOf('Claude Code')[2] === '✓', 'the table says Claude Code sessions can be resumed and answered');
+  await page.getByRole('checkbox', { name: 'Show Codex sessions' }).click(); await page.waitForTimeout(1200);
+  check(!(await api('/api/index')).body.sessions.some((x) => x.origin === 'codex'), 'turning Codex off hides its sessions');
+  await page.getByRole('checkbox', { name: 'Show Codex sessions' }).click(); await page.waitForTimeout(1200);
+  check((await api('/api/index')).body.sessions.some((x) => x.origin === 'codex'), 'turning it back on shows them again');
+  const exp = JSON.stringify([{ id: 'e2e-conv-0001', title: 'Imported in the e2e run', create_time: Date.now() / 1000 - 3600, update_time: Date.now() / 1000 - 3500, current_node: 'b',
+    mapping: { a: { id: 'a', parent: null, children: ['b'], message: { author: { role: 'user' }, create_time: Date.now() / 1000 - 3600, content: { content_type: 'text', parts: ['Explain zebrafish regeneration in one line'] } } },
+      b: { id: 'b', parent: 'a', children: [], message: { author: { role: 'assistant' }, create_time: Date.now() / 1000 - 3590, content: { content_type: 'text', parts: ['Zebrafish regrow fins and heart tissue from dedifferentiated cells.'] } } } } }]);
+  await page.locator('.btn-file input[type=file]').setInputFiles({ name: 'conversations.json', mimeType: 'application/json', buffer: Buffer.from(exp) });
+  await page.waitForTimeout(1500);
+  check(/4 conversations imported/.test(await page.locator('.set-sec').innerText()), 'choosing an export imports it (3 → 4 conversations)');
+  const sr5 = (await api('/api/search?q=zebrafish')).body;
+  check((sr5.results || sr5.hits || []).length >= 1 || JSON.stringify(sr5).includes('zebrafish'), 'imported conversations are searchable');
+  const badImp = await page.evaluate(async () => (await fetch('/api/v2/import/chatgpt', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/octet-stream', 'x-orbit': '1' }, body: 'not an export' })).status);
+  check(badImp === 400, 'a file that is not an export is refused with a reason');
+  await page.getByRole('button', { name: 'Delete imported' }).first().click(); await page.waitForTimeout(300);
+  await page.locator('.set-confirm').getByRole('button', { name: 'Delete imported' }).click(); await page.waitForTimeout(1200);
+  check(/Nothing imported yet/.test(await page.locator('.set-sec').innerText()) && !(await api('/api/index')).body.sessions.some((x) => x.origin === 'chatgpt'), 'deleting imported conversations removes them from Orbit');
 
   check(errors.length === 0, `no script errors${errors.length ? `: ${errors[0]}` : ''}`);
 } finally { await browser.close(); server.kill(); }

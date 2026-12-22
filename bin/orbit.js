@@ -43,7 +43,7 @@ if (flag('--demo')) {
   const d = makeDemo();
   // Remember the user's own Claude config so claude itself (terminals, summaries) still finds their login.
   process.env.ORBIT_USER_CLAUDE_CONFIG_DIR = process.env.CLAUDE_CONFIG_DIR || '';
-  Object.assign(process.env, { ORBIT_DEMO: '1', ORBIT_DISPLAY_HOME: d.home, ORBIT_HOME: d.orbitHome, CLAUDE_CONFIG_DIR: d.claude, ORBIT_DESKTOP_DIR: d.desktop });
+  Object.assign(process.env, { ORBIT_DEMO: '1', ORBIT_DISPLAY_HOME: d.home, ORBIT_HOME: d.orbitHome, CLAUDE_CONFIG_DIR: d.claude, ORBIT_DESKTOP_DIR: d.desktop, ORBIT_CODEX_DIR: d.codex });
   console.log(`  Demo data generated in ${d.root} (deleted by your OS temp cleanup).`);
 }
 

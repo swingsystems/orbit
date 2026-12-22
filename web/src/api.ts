@@ -1,4 +1,4 @@
-export type Origin = 'cli' | 'ide' | 'desktop' | 'sdk' | 'cloud';
+export type Origin = 'cli' | 'ide' | 'desktop' | 'sdk' | 'cloud' | 'codex' | 'chatgpt';
 
 export interface Live { pid: number; cwd: string | null; name: string | null; status: string; startedAt: number; updatedAt: number }
 export interface Tokens { input: number; output: number; cacheRead: number; cacheWrite: number }
@@ -17,8 +17,10 @@ export interface Session {
   activeHours?: number[];
   archive?: { state: 'copy' | 'only'; at: number; bytes: number; gzBytes: number; files: number } | null;
   machine?: string; remoteCwd?: string | null;
-  provider?: 'claude-code' | 'claude-desktop' | 'remote'; capabilities?: Capabilities;
+  provider?: ProviderId; capabilities?: Capabilities;
+  codex?: { archived: boolean; app: string | null } | null;
 }
+export type ProviderId = 'claude-code' | 'claude-desktop' | 'remote' | 'codex' | 'chatgpt';
 export interface Machine {
   name: string; host: string; command: string; checking: boolean; ok: boolean | null; error: string | null; at: number; sessions: number;
   machine: { hostname: string; platform: string; version: string } | null;
@@ -125,9 +127,9 @@ export interface ContinueOption { id: 'running' | 'resume' | 'note' | 'new'; ava
 export interface ProjectDetail {
   project: Project; sessions: Session[]; summaries: Record<string, Summary>; notes: Handoff[];
   memory: { instructions: MemFile[]; notes: MemFile[]; index: MemFile | null } | null;
-  usage: { week: number; fiveHour: number; cacheReads: number; byModel: { model: string; tokens: number; share: number }[] };
+  usage: { week: number; fiveHour: number; cacheReads: number; byModel: { model: string; tokens: number; share: number }[]; codexWeek?: number };
   outputs: { path: string; rel: string; name: string; inside: boolean; lastAt: number; sessions: string[] }[];
-  continuation: { recommended: ContinueOption['id']; why: string; options: ContinueOption[]; brief: string; excluded?: boolean };
+  continuation: { recommended: ContinueOption['id']; why: string; options: ContinueOption[]; brief: string; portable?: string; excluded?: boolean };
   excluded?: boolean;
 }
 export interface Thresholds { fiveHour: number | null; week: number | null }
@@ -136,8 +138,15 @@ export interface UsageReport {
   fiveHour: { tokens: number; cacheReads: number; busiestThisWeek: number; bySession: { key: string; title: string; tokens: number; share: number }[] };
   week: { tokens: number; cacheReads: number; byProject: { cwd: string | null; name: string; tokens: number; share: number }[]; byModel: { model: string; tokens: number; share: number }[] };
   hourly: number[]; thresholds: Thresholds; over: { fiveHour: boolean; week: boolean };
+  otherTools?: { provider: ProviderId; label: string; weekTokens: number; note: string }[];
 }
-export interface Capabilities { resume: boolean; reply: 'orbit-terminal' | 'none'; live: boolean; conversation: boolean; versions: boolean; usage: 'tokens' | 'none' }
+export interface Capabilities { resume: boolean; reply: 'orbit-terminal' | 'none'; live: boolean; conversation: boolean; versions: boolean; usage: 'tokens' | 'none'; summarize?: 'auto' | 'on-request'; projectFolder?: boolean }
+export interface Sources {
+  codex: { found: boolean; enabled: boolean; sessions: number; helpers: number; unreadable: number; zstd: boolean };
+  chatgpt: { conversations: number; importedAt: number | null };
+  providers: { id: ProviderId; label: string; note?: string; capabilities: Capabilities }[];
+}
+export interface ImportResult { added: number; updated: number; skippedEmpty: number; total: number; sources: Sources }
 export interface TermInfo { id: string; title: string; cwd: string; exited: boolean; createdAt: number; pid?: number | null }
 
 async function req<T>(method: string, url: string, body?: unknown): Promise<T> {
@@ -157,6 +166,16 @@ export const api = {
   session: (key: string) => req<SessionDetail>('GET', `/api/session?key=${encodeURIComponent(key)}`),
   terminals: () => req<TermInfo[]>('GET', '/api/terminals'),
   usage: () => req<UsageReport>('GET', '/api/v2/usage'),
+  sources: () => req<Sources>('GET', '/api/v2/sources'),
+  setSources: (b: { codex: boolean }) => req<Sources>('POST', '/api/v2/sources', b),
+  removeChatGPT: () => req<{ removed: number; sources: Sources }>('POST', '/api/v2/import/chatgpt/remove', { confirm: true }),
+  importChatGPT: async (file: File): Promise<ImportResult> => {
+    // Raw bytes: the export can be large, and the server reads zip or JSON itself.
+    const res = await fetch('/api/v2/import/chatgpt', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/octet-stream', 'x-orbit': '1' }, body: file });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error((data as { error?: string }).error || (res.status === 413 ? 'That file is over 512 MB. Unzip the export and choose conversations.json instead.' : `${res.status} ${res.statusText}`));
+    return data as ImportResult;
+  },
   project: (cwd: string) => req<ProjectDetail>('GET', `/api/v2/project?cwd=${encodeURIComponent(cwd)}`),
   versions: (key: string) => req<{ versions: FileVersion[] }>('GET', `/api/v2/session/versions?key=${encodeURIComponent(key)}`),
   prefs: () => req<{ usageThresholds: Thresholds }>('GET', '/api/v2/prefs'),

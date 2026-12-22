@@ -363,7 +363,10 @@ function InfoPanel({ s, d, projectCwd }: { s?: Session; d?: SessionDetail; proje
       <div className="info-actions">
         {s.resumable && !s.live && <button className="primary" disabled={!o.canTerm} onClick={() => o.resume(s)}>{s.archive?.state === 'only' ? 'Restore and resume' : 'Resume in terminal'}</button>}
         {s.archive?.state === 'only' && <p className="note">Claude Code deleted this transcript. Orbit kept a copy and puts it back when you resume.</p>}
-        {!s.resumable && <p className="note">{s.origin === 'desktop' ? 'Continue this one in the Claude Desktop app.' : s.cwdExists ? 'Transcript deleted by Claude Code. Start fresh with context instead:' : 'Folder no longer exists.'}</p>}
+        {!s.resumable && <p className="note">{s.origin === 'desktop' ? 'Continue this one in the Claude Desktop app.'
+          : s.origin === 'codex' ? `This ran in Codex. Orbit only reads it: continue it in Codex${s.cwdExists ? ', or start a Claude session with its context:' : '.'}`
+          : s.origin === 'chatgpt' ? 'Imported from ChatGPT. Orbit only reads it; continue it in ChatGPT.'
+          : s.cwdExists ? 'Transcript deleted by Claude Code. Start fresh with context instead:' : 'Folder no longer exists.'}</p>}
         {s.cwdExists && <button disabled={!o.canTerm} onClick={() => o.newHere(s.cwd, handoffPrompt(s))}>New session with this context</button>}
         <div className="row-actions">
           {s.cwdExists && <button className="small" disabled={!o.canTerm} onClick={() => o.shellHere(s.cwd)}>Shell</button>}
@@ -426,6 +429,7 @@ function HandoffList({ cwd }: { cwd: string | null | undefined }) {
 }
 
 export function handoffPrompt(s: Session) {
-  return `Continue from a previous Claude Code session in this folder (id ${s.id}${s.displayTitle ? `, "${s.displayTitle.slice(0, 120)}"` : ''}). `
+  const tool = s.origin === 'codex' ? 'Codex' : s.origin === 'chatgpt' ? 'ChatGPT' : 'Claude Code';
+  return `Continue from a previous ${tool} session in this folder (id ${s.id}${s.displayTitle ? `, "${s.displayTitle.slice(0, 120)}"` : ''}). `
     + `Its last request was: "${(s.lastPrompt ?? s.firstPrompt ?? '').slice(0, 600)}". Check the folder state and ask me what to pick up first.`;
 }

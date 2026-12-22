@@ -24,7 +24,9 @@ import { readJobs, runClaude, JobStatus, JOB_ID } from './sources/jobs.js';
 import { readMemory, readMemoryFile, memoryMeta } from './sources/memory.js';
 import { Remotes } from './remote.js';
 import { readConfig, writeConfig } from './sources/handoffs.js';
-import { withProvider, capabilitiesOf } from './providers.js';
+import { withProvider, capabilitiesOf, providerOf, PROVIDERS } from './providers.js';
+import { importChatGPT, removeImports } from './sources/chatgpt.js';
+import { zstdAvailable } from './sources/codex.js';
 import { Workbook } from './store.js';
 import { usageReport } from './usage.js';
 import { continuation, projectOutputs } from './continuation.js';
@@ -64,6 +66,8 @@ export async function startServer({ port = 4777, openBrowser = true } = {}) {
   search.refresh();
 
   const app = Fastify({ logger: false, bodyLimit: 1024 * 1024 });
+  // Raw uploads (a ChatGPT export) arrive as bytes; only routes that raise bodyLimit accept large ones.
+  app.addContentTypeParser('application/octet-stream', { parseAs: 'buffer' }, (req, body, done) => done(null, body));
   await app.register(fastifyCookie);
   await app.register(fastifyWs);
 
@@ -124,7 +128,13 @@ export async function startServer({ port = 4777, openBrowser = true } = {}) {
   app.get('/api/v2/usage', async () => {
     const names = new Map(indexer.state.projects.map((p) => [p.cwd || '', p.name]));
     const t = workbook.get('prefs', 'usage-thresholds') || {};
-    return usageReport(indexer.all(), { thresholds: { fiveHour: t.fiveHour, week: t.week }, names });
+    // Claude's meter counts Claude only. Other tools have their own limits, so they are reported beside it, never added in.
+    const all = indexer.all();
+    const report = usageReport(all.filter((s) => !['codex', 'chatgpt'].includes(providerOf(s))), { thresholds: { fiveHour: t.fiveHour, week: t.week }, names });
+    const weekStart = Math.floor(Date.now() / 3600000) - 167;
+    const codex = all.filter((s) => providerOf(s) === 'codex').reduce((n, s) => n + (s.usage || []).filter(([h]) => h >= weekStart).reduce((m, u) => m + u[2], 0), 0);
+    report.otherTools = codex ? [{ provider: 'codex', label: 'Codex', weekTokens: codex, note: 'Recorded in Codex\'s own session files. Counted separately: Codex has its own limits at OpenAI.' }] : [];
+    return report;
   });
   app.get('/api/v2/prefs', async () => ({ usageThresholds: pickThresholds(workbook.get('prefs', 'usage-thresholds')) }));
   app.post('/api/v2/prefs', async (req, reply) => {
@@ -169,11 +179,13 @@ export async function startServer({ port = 4777, openBrowser = true } = {}) {
     for (const x of full) { const sm = summaries.get(x); if (sm) sums[x.key] = sm; }
     const notes = (handoffs.state().items || []).filter((h) => h.project === cwd);
     const group = memory().groups.find((g) => g.cwd === cwd) || null;
-    const u = usageReport(full, { names: new Map([[cwd, project.name]]) });
+    // Claude usage only, like the meter; Codex tokens in this project are reported beside it.
+    const u = usageReport(full.filter((x) => providerOf(x) !== 'codex'), { names: new Map([[cwd, project.name]]) });
+    const cu = usageReport(full.filter((x) => providerOf(x) === 'codex'));
     return {
       project, sessions: light, summaries: sums, notes,
       memory: group ? { instructions: group.instructions, notes: group.notes, index: group.index } : null,
-      usage: { week: u.week.tokens, fiveHour: u.fiveHour.tokens, byModel: u.week.byModel, cacheReads: u.week.cacheReads },
+      usage: { week: u.week.tokens, fiveHour: u.fiveHour.tokens, byModel: u.week.byModel, cacheReads: u.week.cacheReads, codexWeek: cu.week.tokens },
       outputs: projectOutputs(full, cwd).slice(0, 300),
       excluded,
       continuation: continuation({ project, sessions: full.map(withProvider), summaries: sums, notes, excluded }),
@@ -181,6 +193,37 @@ export async function startServer({ port = 4777, openBrowser = true } = {}) {
   });
 
   // Privacy: which projects are kept out of search, summaries and briefs.
+  // ---- Phase 5: other tools ------------------------------------------------------------
+  // What Orbit reads besides Claude Code, and what it can (and cannot) do with each.
+  const sourcesState = () => {
+    const src = indexer.state.sources || {};
+    const matrix = Object.values(PROVIDERS).map((p) => ({ ...p, capabilities: capabilitiesOf({ origin: p.id === 'claude-desktop' ? 'desktop' : p.id === 'claude-code' ? 'cli' : p.id, machine: p.id === 'remote' ? 'x' : null, transcript: 'x', tokens: p.id === 'chatgpt' ? null : {}, resumable: p.id !== 'claude-desktop' }) }));
+    return { codex: { ...(src.codex || { found: false, enabled: true }), dir: undefined, zstd: zstdAvailable }, chatgpt: src.chatgpt || { conversations: 0 }, providers: matrix };
+  };
+  app.get('/api/v2/sources', async () => sourcesState());
+  app.post('/api/v2/sources', async (req, reply) => {
+    const { codex } = req.body || {};
+    if (typeof codex !== 'boolean') return reply.code(400).send({ error: 'Say whether to read Codex sessions' });
+    writeConfig({ sources: { ...(readConfig().sources || {}), codex } });
+    await indexer.refresh(); search.builtAt = 0;
+    return sourcesState();
+  });
+  // ChatGPT export: the file the person chose, sent as raw bytes. Parsed here, kept under ~/.orbit only.
+  app.post('/api/v2/import/chatgpt', { bodyLimit: 512 * 1024 * 1024 }, async (req, reply) => {
+    if (!Buffer.isBuffer(req.body) || !req.body.length) return reply.code(400).send({ error: 'Choose your ChatGPT export (the .zip, or conversations.json from inside it).' });
+    try {
+      const r = importChatGPT(req.body);
+      await indexer.refresh(); search.builtAt = 0;
+      return { ...r, sources: sourcesState() };
+    } catch (e) { return reply.code(400).send({ error: e.message }); }
+  });
+  app.post('/api/v2/import/chatgpt/remove', async (req, reply) => {
+    if (req.body?.confirm !== true) return reply.code(400).send({ error: 'Confirm first' });
+    const r = removeImports();
+    await indexer.refresh(); search.builtAt = 0;
+    return { ...r, sources: sourcesState() };
+  });
+
   app.get('/api/v2/privacy', async () => ({ exclusions: exclusions.list() }));
   app.post('/api/v2/privacy', async (req, reply) => {
     const b = req.body || {};
@@ -253,7 +296,7 @@ export async function startServer({ port = 4777, openBrowser = true } = {}) {
   // Compare one saved version of a file with the next saved version (or the file as it is now).
   app.get('/api/v2/session/compare', async (req, reply) => {
     const s = indexer.get(String(req.query.key || ''));
-    if (!s || s.machine || !s.transcript) return reply.code(404).send({ error: 'Session not found' });
+    if (!s || s.machine || !s.transcript || !capabilitiesOf(s).versions) return reply.code(404).send({ error: 'Session not found' });
     const file = String(req.query.path || ''), version = Number(req.query.version);
     const claudeDir = claudeDirOf(s);
     const all = (await loadFileVersions(s.transcript, { sessionId: s.id, claudeDir })).filter((v) => v.path === file);
@@ -271,7 +314,7 @@ export async function startServer({ port = 4777, openBrowser = true } = {}) {
   app.post('/api/v2/versions/accept', async (req, reply) => {
     const { key, path: file, version } = req.body || {};
     const s = indexer.get(String(key || ''));
-    if (!s || typeof file !== 'string') return reply.code(400).send({ error: 'Unknown file' });
+    if (!s || typeof file !== 'string' || !capabilitiesOf(s).versions) return reply.code(400).send({ error: 'Unknown file' });
     const id = `${s.key}:${hash(file)}`;
     if (version == null) { if (workbook.get('accepted-versions', id)) workbook.del('accepted-versions', id); return { ok: true }; }
     if (!Number.isFinite(version) && version !== 'now') return reply.code(400).send({ error: 'Unknown version' });
@@ -396,7 +439,7 @@ export async function startServer({ port = 4777, openBrowser = true } = {}) {
   // ---- memory ----------------------------------------------------------------------
   const memory = () => {
     const enc = new Map();
-    for (const s of indexer.byKey.values()) if (s.transcript && s.cwd && s.cwdConfidence === 'high') enc.set(path.basename(path.dirname(s.transcript)), s.cwd);
+    for (const s of indexer.byKey.values()) if (s.transcript && s.cwd && s.cwdConfidence === 'high' && providerOf(s) === 'claude-code') enc.set(path.basename(path.dirname(s.transcript)), s.cwd);
     return readMemory(claudeDirs(), indexer.state.projects.map((p) => p.cwd).filter(Boolean), enc);
   };
   app.get('/api/memory', async () => {

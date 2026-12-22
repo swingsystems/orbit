@@ -7,6 +7,9 @@ import { readLive } from './sources/live.js';
 import { readDesktopSessions } from './sources/desktop.js';
 import { checkCompat } from './compat.js';
 import { withProvider } from './providers.js';
+import { codexDir, listCodexFiles, readCodexProjectNames, readCodexTitles, summarizeCodex } from './sources/codex.js';
+import { listImported } from './sources/chatgpt.js';
+import { readConfig } from './sources/handoffs.js';
 
 const DAY = 86400000;
 const CACHE_VERSION = 4; // 4: hourly token usage per model
@@ -29,12 +32,12 @@ class SummaryCache {
       if (d.v === CACHE_VERSION) this.map = new Map(Object.entries(d.entries));
     } catch {}
   }
-  async get(file) {
+  async get(file, summarize = summarizeTranscript) {
     const st = fs.statSync(file, { throwIfNoEntry: false });
     if (!st) return null;
     const hit = this.map.get(file);
     if (hit && hit.mtime === st.mtimeMs && hit.bytes === st.size) return hit;
-    const s = await summarizeTranscript(file);
+    const s = await summarize(file);
     this.map.set(file, s);
     this.dirty = true;
     return s;
@@ -134,6 +137,44 @@ export class Indexer {
       sessions.set(key, s);
     }
     sources.counts.desktop = [...sessions.values()].filter((s) => s.origin === 'desktop').length;
+
+    // Other tools, read-only. Codex: its own session files. ChatGPT: only what the person imported.
+    const want = readConfig().sources || {};
+    const cdir = want.codex === false ? null : codexDir();
+    sources.codex = { found: !!codexDir(), enabled: want.codex !== false, dir: cdir, sessions: 0, helpers: 0, unreadable: 0 };
+    const folderNames = cdir ? readCodexProjectNames(cdir) : new Map();
+    if (cdir) {
+      const { files, unreadable } = listCodexFiles(cdir);
+      const titles = readCodexTitles(cdir);
+      sources.codex.unreadable = unreadable;
+      for (const { file, archived } of files) {
+        const t = await this.cache.get(file, summarizeCodex);
+        if (!t) continue;
+        // Helper threads (subagents, automatic reviews) belong to the thread that started them, like Claude Code sidechains.
+        if (t.subagent) { sources.codex.helpers++; continue; }
+        const key = `codex:${t.id}`;
+        // The same thread can sit in sessions/ and archived_sessions/: keep the newer copy.
+        const had = sessions.get(key);
+        if (had && had.lastActiveAt >= t.lastActiveAt) continue;
+        const s = base({ key, id: t.id, origin: 'codex' });
+        mergeTranscript(s, t);
+        s.origin = 'codex';
+        s.title = titles.get(t.id) || null;
+        s.codex = { archived, app: t.originator || null };
+        sessions.set(key, s);
+      }
+      sources.codex.sessions = [...sessions.keys()].filter((k) => k.startsWith('codex:')).length;
+    }
+    const imported = listImported();
+    sources.chatgpt = { conversations: imported.length, importedAt: imported.importedAt || null };
+    for (const c of imported) {
+      const key = `chatgpt:${c.id}`;
+      const s = base({ key, id: c.id, origin: 'chatgpt', title: c.title, model: c.model,
+        firstPrompt: c.firstPrompt, lastPrompt: c.lastPrompt, prompts: c.prompts, startedAt: c.createdAt, lastActiveAt: c.updatedAt });
+      s.transcript = c.file; s.transcriptBytes = c.bytes || 0; s.userTurns = c.prompts;
+      s.activeHours = (c.hours || []).slice(-500);
+      sessions.set(key, s);
+    }
     this.cache.flush();
 
     const now = Date.now();
@@ -142,17 +183,20 @@ export class Indexer {
     for (const s of list) {
       if (s.cwd && !cwdExists.has(s.cwd)) cwdExists.set(s.cwd, exists(s.cwd));
       s.cwdExists = s.cwd ? cwdExists.get(s.cwd) : false;
-      s.resumable = !!(s.transcript && s.cwdExists && s.origin !== 'desktop');
+      // Only Claude Code sessions resume from Orbit; Codex and imported ChatGPT conversations are read-only here.
+      s.resumable = !!(s.transcript && s.cwdExists && !['desktop', 'codex', 'chatgpt'].includes(s.origin));
       s.displayTitle = s.title || s.aiTitle || s.agentName || bestPrompt(s) || s.live?.name || '(no prompt recorded)';
     }
     list.sort((a, b) => (b.live ? 1 : 0) - (a.live ? 1 : 0) || b.lastActiveAt - a.lastActiveAt);
 
     const projects = new Map();
     for (const s of list) {
+      // Imported ChatGPT conversations have no project folder: they live in History and Search, not under "No folder".
+      if (s.origin === 'chatgpt') continue;
       const k = s.cwd || '(no folder)';
       let p = projects.get(k);
       if (!p) {
-        p = { cwd: s.cwd, name: s.cwd ? folderName(s.cwd) : 'No folder', exists: s.cwdExists,
+        p = { cwd: s.cwd, name: s.cwd ? folderNames.get(s.cwd) || folderName(s.cwd) : 'No folder', exists: s.cwdExists,
           sessions: 0, live: 0, lastActiveAt: 0, costUSD: 0, origins: {}, activity: new Array(30).fill(0) };
         projects.set(k, p);
       }

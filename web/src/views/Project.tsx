@@ -182,6 +182,7 @@ export function ProjectPage({ cwd }: { cwd: string }) {
               <p className="kv-line"><span>This week</span><b>{tokens(d.usage.week)}</b></p>
               {d.usage.byModel.map((m) => <p key={m.model} className="kv-line"><span>{m.model}</span><b>{Math.round(m.share * 100)}%</b></p>)}
               <p className="faint small">Input, output and cache-write tokens. Cache reads this week: {tokens(d.usage.cacheReads)}.</p>
+              {!!d.usage.codexWeek && <p className="faint small">Codex in this project this week: {tokens(d.usage.codexWeek)} tokens, counted separately (Codex has its own limits).</p>}
               <h3 className="now-label" style={{ marginTop: 20 }}>Privacy</h3>
               <p className="small">{d.excluded ? 'Private: left out of search, AI summaries and new-session text.' : 'Included in search, AI summaries and new-session text.'} <button className="linkish" onClick={() => o.openSettings('privacy')}>Change</button></p>
               <h3 className="now-label" style={{ marginTop: 20 }}>Folder</h3>
@@ -239,6 +240,11 @@ function ContinuePanel({ d, onClose }: { d: ProjectDetail; onClose: () => void }
     else if (opt.id === 'note') { const h = d.notes.find((n) => n.id === opt.noteId); if (h) { o.continueHandoff(h); onClose(); } }
     else if (opt.id === 'new') setShowBrief(true);
   };
+  // Unedited: the portable version (names the folder). Edited: exactly what you wrote.
+  const copyPortable = async () => {
+    try { await navigator.clipboard.writeText(brief === c.brief ? c.portable ?? brief : brief); o.flash('Copied. Paste it into Codex, ChatGPT or any assistant.'); }
+    catch { o.flash('Copy failed: your browser blocked the clipboard. Select the text and copy it instead.'); }
+  };
   const startNew = async () => {
     // Exactly the text in the box: nothing added, nothing hidden.
     const t = await o.openTermHere({ mode: 'new', cwd: d.project.cwd, prompt: brief });
@@ -271,6 +277,7 @@ function ContinuePanel({ d, onClose }: { d: ProjectDetail; onClose: () => void }
             <textarea ref={ta} value={brief} onChange={(e) => setBrief(e.target.value)} rows={14} aria-label="Opening message for the new session" />
             <div className="brief-acts">
               <button className="ghost small" onClick={() => setBrief(c.brief)} disabled={brief === c.brief}>Reset</button>
+              <button className="ghost small" onClick={copyPortable} title="The same context, with the project folder named, to paste into Codex, ChatGPT or any assistant">Copy for another tool</button>
               <button className="primary" disabled={!o.canTerm || !brief.trim() || !d.project.exists} onClick={startNew}>Start new session</button>
             </div>
           </div>

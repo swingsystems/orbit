@@ -41,7 +41,7 @@ export function SessionTip({ s }: { s: Session }) {
         {s.gitBranch && <><dt>Branch</dt><dd>{s.gitBranch}</dd></>}
         {s.tokens && <><dt>Tokens</dt><dd>{compact(s.tokens.input + s.tokens.cacheRead + s.tokens.cacheWrite)} in · {compact(s.tokens.output)} out</dd></>}
         {s.costUSD != null && <><dt>Cost</dt><dd>{usd(s.costUSD)}</dd></>}
-        <dt>Resume</dt><dd>{s.resumable ? (s.archive?.state === 'only' ? 'Yes, from Orbit\'s archive' : 'Yes') : s.origin === 'desktop' ? 'In Desktop app' : 'Transcript deleted'}</dd>
+        <dt>Resume</dt><dd>{s.resumable ? (s.archive?.state === 'only' ? 'Yes, from Orbit\'s archive' : 'Yes') : s.origin === 'desktop' ? 'In Desktop app' : s.origin === 'codex' ? 'In Codex' : s.origin === 'chatgpt' ? 'In ChatGPT' : 'Transcript deleted'}</dd>
       </dl>
       {headline(s) && <p className="tiphl">✦ {headline(s)}</p>}
       {s.firstPrompt && <p className="tipq">“{s.firstPrompt.slice(0, 240)}{s.firstPrompt.length > 240 ? '…' : ''}”</p>}

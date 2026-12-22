@@ -89,6 +89,9 @@ export function outputVerdict(kind, text) {
 }
 
 /** Commands and file writes, paired with their results, in order. */
+// Claude Code's Bash tool and Codex's exec_command: both record the command and its real exit code.
+const SHELL_TOOLS = new Set(['Bash', 'exec_command']);
+
 export function extractEvidence(events) {
   const results = new Map();
   for (const e of events) if (e.kind === 'tool_result' && e.forId) results.set(e.forId, e);
@@ -97,7 +100,7 @@ export function extractEvidence(events) {
     if (e.kind !== 'tool_use') continue;
     const input = parse(e.input) || {};
     const r = e.id ? results.get(e.id) : null;
-    if (e.name === 'Bash' && typeof input.command === 'string') {
+    if (SHELL_TOOLS.has(e.name) && typeof input.command === 'string') {
       // A result without "Exit code" that is marked as an error was blocked (hook, permission), so it never ran.
       const ran = !!r && (!r.error || /^Exit code \d+/.test(r.text || ''));
       if (!ran) continue;
@@ -111,6 +114,9 @@ export function extractEvidence(events) {
     } else if (WRITE_TOOLS.has(e.name)) {
       const file = input.file_path || input.notebook_path;
       if (typeof file === 'string' && r && !r.error) writes.push({ seq: e.seq, ts: e.ts, file });
+    } else if (e.name === 'apply_patch' && Array.isArray(input.files) && r && !r.error) {
+      // Codex file changes: one record can change several files.
+      for (const file of input.files) if (typeof file === 'string') writes.push({ seq: e.seq, ts: e.ts, file });
     }
   }
   return { commands, writes };

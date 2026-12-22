@@ -33,7 +33,9 @@ export function compact(n: number | null | undefined): string {
   return String(n);
 }
 
-export const ORIGIN_LABEL: Record<Origin, string> = { cli: 'Terminal', ide: 'IDE', desktop: 'Desktop', sdk: 'SDK', cloud: 'Cloud' };
+export const ORIGIN_LABEL: Record<Origin, string> = { cli: 'Terminal', ide: 'IDE', desktop: 'Desktop', sdk: 'SDK', cloud: 'Cloud', codex: 'Codex', chatgpt: 'ChatGPT' };
+/** Sessions from other tools: read-only in Orbit. */
+export const otherTool = (s: { origin: Origin }) => s.origin === 'codex' || s.origin === 'chatgpt';
 
 export function tildify(p: string | null, home?: string): string {
   if (!p) return 'Unknown folder';

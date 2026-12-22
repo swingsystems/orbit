@@ -2,6 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { eachLine, statSafe } from '../jsonl.js';
 import { cleanPrompt, contentText, truncate } from '../text.js';
+import { isCodexFile, loadCodexEvents, loadCodexSearchText } from './codex.js';
+import { isChatGPTFile, loadChatGPTEvents, loadChatGPTSearchText } from './chatgpt.js';
 
 const FILE_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 
@@ -132,6 +134,9 @@ export async function summarizeTranscript(file) {
 
 /** Full, display-ready event list for the transcript viewer. */
 export async function loadTranscriptEvents(file, { maxEvents = 3000 } = {}) {
+  // Other tools' sessions are read by their own adapters into the same event shape.
+  if (isCodexFile(file)) return loadCodexEvents(file, { maxEvents });
+  if (isChatGPTFile(file)) return loadChatGPTEvents(file, { maxEvents });
   const events = [];
   await eachLine(file, (r) => {
     if (events.length >= maxEvents) return false;
@@ -184,6 +189,8 @@ export async function loadFileVersions(file, { sessionId, claudeDir } = {}) {
 
 /** What search needs from a transcript: your prompts and Claude's replies (no tool output), in order. */
 export async function loadSearchText(file, { maxChars = 50000 } = {}) {
+  if (isCodexFile(file)) return loadCodexSearchText(file, { maxChars });
+  if (isChatGPTFile(file)) return loadChatGPTSearchText(file, { maxChars });
   const out = [];
   await eachLine(file, (r) => {
     if ((r.type !== 'user' && r.type !== 'assistant') || r.isSidechain || r.isMeta || r.toolUseResult) return;

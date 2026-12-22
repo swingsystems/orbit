@@ -57,11 +57,13 @@ A session opens in the workbench: the conversation, a **Changes** tab with the e
 ![Search: results across sessions, handoffs and plans](docs/screenshots/history.jpg)
 
 ### Settings
-Appearance, notifications (waiting for you, finished), AI summaries, storage (how long Claude Code keeps sessions, Orbit's archive), privacy, remote machines over ssh, plugins & MCP (MCP servers, plugins, skills, hooks, connectors), keyboard, about.
+Appearance, notifications (waiting for you, finished), AI summaries, storage (how long Claude Code keeps sessions, Orbit's archive), privacy, other tools (Codex, ChatGPT import), remote machines over ssh, plugins & MCP (MCP servers, plugins, skills, hooks, connectors), keyboard, about.
 
 **Privacy:** mark a project private and it is left out of search results, AI summaries and the text Orbit writes to start a new session. You can also delete Orbit's copies of a project's sessions; Claude Code's own files are never touched.
 
 ![Settings › Privacy](docs/screenshots/settings.jpg)
+
+**Other tools:** Orbit also reads your **Codex** sessions (from Codex's own files, on by default when Codex is installed) and **ChatGPT** conversations you import from a ChatGPT data export. Both are read-only: you can read, search and continue from them with a new Claude session, but Orbit never offers to resume, answer or watch them, and a table in Settings says exactly what works for each. Codex tokens are shown beside your Claude usage, never added to it. Imported conversations stay in `~/.orbit/imports/` and can be deleted there with one click.
 
 ### Everywhere
 - **⌘K:** jump to any project, session, note or setting. One more ↵ searches inside every conversation.
@@ -119,6 +121,8 @@ Orbit opens your browser with a one-time sign-in link. Run `orbit` again any tim
 | Plans | `~/.claude/plans/*.md` | |
 | Background sessions | `~/.claude/jobs/*/state.json`, `timeline.jsonl` | Name, task, state, what it needs, timeline. Never its environment or launch flags |
 | Memory | `~/.claude/projects/*/memory/*.md`, `CLAUDE.md` files | |
+| Codex (optional) | `~/.codex/sessions/**/rollout-*.jsonl[.zst]`, `session_index.jsonl` (or `CODEX_HOME`) | Prompts, replies, commands with exit codes, changed files, tokens. Switch off in Settings › Other tools. Compressed sessions need Node 22.15+ |
+| ChatGPT (only if you import) | The export zip or `conversations.json` you choose | Kept as plain text in `~/.orbit/imports/chatgpt/`; nothing is fetched from OpenAI |
 
 `CLAUDE_CONFIG_DIR` is respected; add more config dirs with `ORBIT_EXTRA_CLAUDE_DIRS` (path-list).
 
@@ -152,8 +156,8 @@ npm run demo
 - [x] Remote machines over ssh
 - [x] Session → handoff note
 - [x] 2.0: Now, Projects, History, Settings; continue with context; usage windows; private projects
-- [ ] Decisions with sources, evidence labels, file version compare
-- [ ] Other agents (Codex) and imports
+- [x] Decisions with sources, evidence labels, file version compare
+- [x] Other tools: Codex sessions (read-only) and ChatGPT export import
 
 ## License
 

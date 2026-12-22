@@ -7,6 +7,8 @@ import path from 'node:path';
 import { capabilitiesOf } from './providers.js';
 
 const DAY = 864e5;
+// Named only when the last session was not in Claude Code, so a Claude brief reads as before.
+const TOOL = { codex: 'Codex', chatgpt: 'ChatGPT', desktop: null };
 const day = (ts) => (ts ? new Date(ts).toISOString().slice(0, 10) : 'unknown date');
 const ago = (ts, now) => {
   const m = Math.round((now - ts) / 60000);
@@ -30,7 +32,8 @@ export function continuation({ project, sessions, summaries = {}, notes = [], no
   const byRecent = [...sessions].sort((a, b) => b.lastActiveAt - a.lastActiveAt);
   const live = byRecent.filter((s) => s.live);
   const waiting = live.find((s) => s.live.status !== 'busy');
-  const last = byRecent.find((s) => !s.live && s.transcript) || null;
+  // Resume is a Claude Code action: a Codex session is not offered as "the last session" to resume.
+  const last = byRecent.find((s) => !s.live && s.transcript && s.origin !== 'codex' && s.origin !== 'chatgpt') || null;
   const note = [...notes].filter((n) => n.kind !== 'plan').sort((a, b) => b.mtime - a.mtime)[0] || null;
   const options = [];
 
@@ -69,16 +72,20 @@ export function continuation({ project, sessions, summaries = {}, notes = [], no
   }[recommended];
 
   const brief = excluded ? privateBrief(project) : buildBrief({ project, byRecent, summaries, note, now });
-  return { recommended, why, options, brief, excluded };
+  // The same context for any other assistant (Codex, ChatGPT, …): states the folder, since it may not start there.
+  const portable = excluded ? privateBrief(project, { portable: true }) : buildBrief({ project, byRecent, summaries, note, now, portable: true });
+  return { recommended, why, options, brief, portable, excluded };
 }
 
 /** The opening message for a new session: what Orbit knows, in plain text, editable before sending. */
-export function buildBrief({ project, byRecent, summaries, note, now = Date.now() }) {
+export function buildBrief({ project, byRecent, summaries, note, now = Date.now(), portable = false }) {
   const lines = [`Continue work in this project: ${project.name}.`, ''];
+  if (portable && project.cwd) lines.splice(1, 0, `Project folder: ${project.cwd}`);
   const withSummary = byRecent.filter((s) => summaries[s.key]);
   const latest = byRecent.find((s) => s.transcript) || byRecent[0];
   const sum = latest && summaries[latest.key];
-  lines.push(`Where things stand (last session ${day(latest?.lastActiveAt)}${latest ? `, “${clip(one(latest.displayTitle), 80)}”` : ''}):`);
+  const tool = latest && TOOL[latest.origin];
+  lines.push(`Where things stand (last session ${day(latest?.lastActiveAt)}${tool ? ` in ${tool}` : ''}${latest ? `, “${clip(one(latest.displayTitle), 80)}”` : ''}):`);
   if (sum?.summary) lines.push(clip(one(sum.summary), 600));
   else if (latest?.lastPrompt) lines.push(`The last request was: “${clip(one(latest.lastPrompt), 300)}”`);
   else lines.push('No summary is available yet.');
@@ -94,13 +101,14 @@ export function buildBrief({ project, byRecent, summaries, note, now = Date.now(
   if (files.length) lines.push('Files changed recently:', ...files.slice(0, 10).map((f) => `- ${rel(f, project.cwd)}`), '');
   if (note) lines.push(`My latest note is in ${rel(note.path, project.cwd)} (written ${day(note.mtime)}). Read it first.`, '');
 
+  if (portable) lines.push('These notes come from my earlier sessions on this project. You cannot see those conversations, so ask if something is unclear.', '');
   lines.push('Before changing anything, check the current state of these files, then tell me what you plan to do next.');
   return lines.join('\n');
 }
 
 /** For a project excluded in Settings › Privacy: nothing from its history goes into the brief. */
-export function privateBrief(project) {
-  return [`Continue work in this project: ${project.name}.`, '',
+export function privateBrief(project, { portable = false } = {}) {
+  return [`Continue work in this project: ${project.name}.`, ...(portable && project.cwd ? [`Project folder: ${project.cwd}`] : []), '',
     'Look at the current state of the project first, then tell me what you plan to do next.'].join('\n');
 }
 

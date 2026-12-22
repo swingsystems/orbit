@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
+import { writeImport } from './sources/chatgpt-format.js';
 
 /**
  * `orbit --demo`: build a believable, entirely fake Claude Code footprint in a temp dir and point Orbit at it.
@@ -329,5 +330,103 @@ export function makeDemo() {
   w(path.join(orbitHome, 'archive', 'manifest.json'), JSON.stringify({ v: 2, slots: { [slot]: claude }, files: archived, floor: 0 }));
   w(path.join(orbitHome, 'summaries.json'), JSON.stringify({ v: 1, items: summaries }));
 
-  return { root, home, claude, desktop, orbitHome };
+  // Codex: two sessions in existing projects, one in a Codex-only project, one helper thread (hidden).
+  const codex = path.join(home, '.codex');
+  makeCodex(codex, home, now);
+  // ChatGPT: an import, as if the person had chosen their export in Settings › Other tools.
+  writeImport(path.join(orbitHome, 'imports', 'chatgpt'), CHATGPT(now));
+
+  return { root, home, claude, desktop, orbitHome, codex };
+}
+
+/** One Codex rollout, in the record shapes real Codex Desktop writes (see server/sources/codex.js). */
+function codexRollout({ id, cwd, start, model = 'gpt-5.5', helper = false, steps }) {
+  const rows = [];
+  let t = start;
+  const at = () => new Date((t += 40000)).toISOString();
+  rows.push({ timestamp: at(), type: 'session_meta', payload: { id, cwd, originator: 'Codex Desktop', cli_version: '0.160.1', source: 'vscode', thread_source: helper ? 'subagent' : 'user', model_provider: 'openai' } });
+  rows.push({ timestamp: at(), type: 'turn_context', payload: { cwd, model } });
+  let n = 0;
+  const item = (it) => rows.push({ timestamp: at(), type: 'event_msg', payload: { type: 'item_completed', thread_id: id, item: { id: `item-${++n}`, ...it } } });
+  for (const st of steps) {
+    if (st.user) {
+      rows.push({ timestamp: at(), type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: `<environment_context>\n  <cwd>${cwd}</cwd>\n</environment_context>` }, { type: 'input_text', text: st.user }] } });
+      item({ type: 'UserMessage', content: [{ type: 'text', text: st.user, text_elements: [] }] });
+    }
+    if (st.say) item({ type: 'AgentMessage', content: [{ type: 'Text', text: st.say }], phase: 'final' });
+    if (st.run) item({ type: 'CommandExecution', command: ['/bin/zsh', '-lc', st.run], cwd, status: st.exit ? 'failed' : 'completed', exit_code: st.exit || 0, aggregated_output: st.out || '' });
+    if (st.edit) item({ type: 'FileChange', changes: Object.fromEntries(st.edit.map((f) => [path.join(cwd, f), { type: 'update', unified_diff: '' }])), status: 'completed' });
+    rows.push({ timestamp: at(), type: 'token_usage_record', payload: { thread_id: id, usage: { input_tokens: 18000 + n * 900, cached_input_tokens: 12000, cache_write_input_tokens: 0, output_tokens: 600 + n * 40, reasoning_output_tokens: 0 } } });
+  }
+  return rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
+}
+
+function makeCodex(dir, home, now) {
+  const w = (p, data) => { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, data); };
+  const day = new Date(now - 3600000).toISOString().slice(0, 10).replace(/-/g, '/');
+  const research = path.join(dir, '.chatgpt-projects', 'g-p-demo0000000000000000000000000');
+  fs.mkdirSync(research, { recursive: true });
+  const sessions = [
+    { id: '019b0c0d-0000-7000-8000-00000000c0d1', title: 'OpenAPI examples for rate-limit headers', cwd: path.join(home, 'Projects', 'acme-api'), start: now - 5 * HOUR, steps: [
+      { user: 'Add response examples for the X-RateLimit headers to the OpenAPI spec, and make sure the contract tests still pass.', say: 'I will add the header examples to openapi.yaml and run the contract tests.' },
+      { run: 'npm test -- contract', exit: 1, out: 'FAIL test/contract/headers.test.ts\n  ✕ documents X-RateLimit-Reset (12 ms)\nTests: 1 failed, 23 passed, 24 total' },
+      { edit: ['openapi.yaml', 'test/contract/headers.test.ts'], say: 'The reset header was documented as a date; the API sends seconds. Fixed the spec and the test.' },
+      { run: 'npm test -- contract', out: 'PASS test/contract/headers.test.ts\nTests: 24 passed, 24 total' },
+      { say: 'Added examples for all three rate-limit headers. Contract tests pass (24 of 24).' },
+    ] },
+    { id: '019b0c0d-0000-7000-8000-00000000c0d2', title: 'Backfill late-arriving events', cwd: path.join(home, 'Projects', 'data-pipeline'), start: now - 2 * DAY, steps: [
+      { user: 'Write a one-off backfill for events that arrived after the nightly window closed between Dec 1 and Dec 7.', say: 'I will add scripts/backfill_late.py with a dry-run flag first.' },
+      { edit: ['scripts/backfill_late.py'] },
+      { run: 'python scripts/backfill_late.py --dry-run --from 2026-12-01 --to 2026-12-07', out: 'Would insert 4,112 rows (0 duplicates)' },
+      { say: 'Dry run finds 4,112 late rows and no duplicates. Run it without --dry-run when you are ready.' },
+    ] },
+    { id: '019b0c0d-0000-7000-8000-00000000c0d3', title: 'Compare job queue libraries', cwd: research, start: now - 4 * DAY, steps: [
+      { user: 'Compare BullMQ, Graphile Worker and pg-boss for our retry and dead-letter needs. Short table please.', say: 'Graphile Worker and pg-boss keep jobs in Postgres, which you already run; BullMQ needs Redis. All three support retries with backoff; dead-lettering is built in only for BullMQ and pg-boss.' },
+    ] },
+    { id: '019b0c0d-0000-7000-8000-00000000c0d4', helper: true, cwd: path.join(home, 'Projects', 'acme-api'), start: now - 5 * HOUR, steps: [{ user: 'Review the diff for header names.', say: 'Header names match the API.' }] },
+  ];
+  const index = [];
+  for (const x of sessions) {
+    const stamp = new Date(x.start).toISOString().slice(0, 19).replace(/:/g, '-');
+    w(path.join(dir, 'sessions', day, `rollout-${stamp}-${x.id}.jsonl`), codexRollout(x));
+    if (x.title) index.push(JSON.stringify({ id: x.id, thread_name: x.title, updated_at: new Date(x.start).toISOString() }));
+  }
+  w(path.join(dir, 'session_index.jsonl'), index.join('\n') + '\n');
+  w(path.join(dir, '.codex-global-state.json'), JSON.stringify({ 'local-projects': { 'g-p-demo': { id: 'g-p-demo', name: 'Queue research', rootPaths: [research] } } }));
+}
+
+/** A small ChatGPT export: the tree format ChatGPT uses, including a hidden system node and an edited branch. */
+function CHATGPT(now) {
+  const conv = (id, title, daysAgo, turns, model = 'gpt-5') => {
+    const t0 = (now - daysAgo * DAY) / 1000;
+    const mapping = { root: { id: 'root', message: null, parent: null, children: ['sys'] },
+      sys: { id: 'sys', parent: 'root', children: ['m0'], message: { author: { role: 'system' }, content: { content_type: 'text', parts: [''] }, metadata: { is_visually_hidden_from_conversation: true } } } };
+    let prev = 'sys';
+    turns.forEach(([role, text], i) => {
+      const nid = `m${i}`;
+      mapping[nid] = { id: nid, parent: prev, children: [], message: { author: { role }, create_time: t0 + i * 60, content: { content_type: 'text', parts: [text] }, metadata: role === 'assistant' ? { model_slug: model } : {} } };
+      mapping[prev].children.push(nid);
+      prev = nid;
+    });
+    // An abandoned branch (an edited first question): not the one ChatGPT shows, so not imported.
+    mapping.old = { id: 'old', parent: 'sys', children: [], message: { author: { role: 'user' }, create_time: t0, content: { content_type: 'text', parts: ['(earlier wording of the question)'] } } };
+    mapping.sys.children.push('old');
+    return { id, conversation_id: id, title, create_time: t0, update_time: t0 + turns.length * 60, current_node: prev, default_model_slug: model, mapping };
+  };
+  return [
+    conv('6a0c0000-demo-chat-0001', 'Postgres advisory locks vs SKIP LOCKED', 6, [
+      ['user', 'When should I use advisory locks instead of SELECT … FOR UPDATE SKIP LOCKED for a job queue?'],
+      ['assistant', 'Use SKIP LOCKED when each job is a row: workers claim rows without blocking each other. Advisory locks fit when the thing you lock is not a row, such as "one migration at a time".'],
+      ['user', 'And for rate limiting per tenant?'],
+      ['assistant', 'Neither: keep a token bucket per tenant in Redis or a small table updated with a single UPDATE … RETURNING.'],
+    ]),
+    conv('6a0c0000-demo-chat-0002', 'Wording for the pricing page FAQ', 12, [
+      ['user', 'Rewrite this FAQ answer so it is shorter: "Our plans are billed monthly and you can cancel at any time without any fees."'],
+      ['assistant', 'Billed monthly. Cancel any time, no fees.'],
+    ]),
+    conv('6a0c0000-demo-chat-0003', 'Explain p95 vs average latency', 20, [
+      ['user', 'Why do people report p95 latency instead of the average?'],
+      ['assistant', 'The average hides the slow tail. p95 says 1 request in 20 is slower than this, which is what users notice.'],
+    ]),
+  ];
 }

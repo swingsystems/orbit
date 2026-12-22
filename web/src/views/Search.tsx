@@ -134,7 +134,9 @@ function Result({ g, i, on, terms, s, note, onOpen, onHover }: {
   const title = s ? s.displayTitle : note ? note.title : 'Unknown';
   // The title is already the heading; only list it as a hit when nothing else matched.
   const hits = g.hits.length > 1 ? g.hits.filter((h) => h.kind !== 'title') : g.hits;
-  const folder = g.cwd ? tildify(g.cwd, o.home).split(/[\\/]/).filter(Boolean).slice(-2).join('/') : 'No folder';
+  // Codex's own project folders are hidden paths with codes in them: show the name Codex gives them.
+  const codexName = g.cwd && /[\\/]\.codex[\\/]/.test(g.cwd) ? o.data.projects.find((p) => p.cwd === g.cwd)?.name : null;
+  const folder = codexName ?? (g.cwd ? tildify(g.cwd, o.home).split(/[\\/]/).filter(Boolean).slice(-2).join('/') : s?.origin === 'chatgpt' ? 'Imported' : 'No folder');
   return (
     <li data-i={i} className={`sr ${on ? 'on' : ''}`} onMouseMove={() => !on && onHover()}>
       <div className="sr-head" onClick={onOpen} role="button" tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && onOpen()}>

@@ -47,7 +47,9 @@ export function SummaryCard({ d, ev, onJump, onMark }: { d: SessionDetail; ev?: 
         <Sparkle />
         <span className="dim">{err ? <span className="error">Summary failed: {err}</span> : 'No summary yet.'}</span>
         <button className="small" onClick={make} disabled={o.summaries ? !o.summaries.available : false}
-          title={o.summaries && !o.summaries.available ? 'The claude command was not found on this computer' : 'Claude reads this session and writes a short summary'}>
+          title={o.summaries && !o.summaries.available ? 'The claude command was not found on this computer'
+            : d.capabilities?.summarize === 'on-request' ? `Sends this ${d.origin === 'chatgpt' ? 'ChatGPT' : 'Codex'} conversation to Claude to write a short summary. Orbit never does this on its own.`
+            : 'Claude reads this session and writes a short summary'}>
           {err ? 'Try again' : 'Summarize this session'}
         </button>
       </div>

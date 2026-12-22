@@ -19,7 +19,10 @@ export async function eachLine(file, fn, { skipHeavy = true, only = null } = {})
   }
   // Archived transcripts are Brotli (.br) or gzip (.gz); a corrupt one ends the read like a vanished file.
   let input = stream;
-  const unzip = file.endsWith('.br') ? zlib.createBrotliDecompress() : file.endsWith('.gz') ? zlib.createGunzip() : null;
+  // Codex compresses its rollouts with zstd (.zst); Node 22.15+ reads that natively.
+  const unzip = file.endsWith('.br') ? zlib.createBrotliDecompress() : file.endsWith('.gz') ? zlib.createGunzip()
+    : file.endsWith('.zst') && zlib.createZstdDecompress ? zlib.createZstdDecompress() : null;
+  if (file.endsWith('.zst') && !unzip) { stream.destroy(); return; }
   if (unzip) { input = stream.pipe(unzip); input.on('error', () => input.destroy()); }
   input.setEncoding('utf8');
   const rl = readline.createInterface({ input, crlfDelay: Infinity });

@@ -63,6 +63,7 @@ function UsageDetail({ u, onClose, onSaved }: { u: UsageReport; onClose: () => v
         </div>
         {err && <p className="usage-err">{err}</p>}
         <p className="usage-note">Without a threshold, the 5-hour bar compares with your own busiest 5 hours this week ({tokens(u.fiveHour.busiestThisWeek)}).</p>
+        {u.otherTools?.map((t) => <p key={t.provider} className="usage-other"><b>{t.label}: {tokens(t.weekTokens)} this week.</b> {t.note}</p>)}
       </div>
     </>
   );

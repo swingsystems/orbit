@@ -1,6 +1,6 @@
 # Orbit 2.0: architecture, gap analysis and implementation plan
 
-Status: **approved 2026-12-21 (see section 8). Phases 0–4 committed; Phase 5 next; 1.0 release needs approval.**
+Status: **approved 2026-12-21 (see section 8). Phases 0–5 committed; 1.0 release needs approval.**
 Inputs: the Orbit 2.0 product strategy (ChatGPT), the Orbit redesign brief, community research, and an audit of the current code.
 
 ---
@@ -344,6 +344,17 @@ Each phase is released only when its criteria pass: unit tests, the Playwright a
 - Imported data stays local.
 - No provider shows actions it cannot perform.
 
+**Phase 5 status (2026-12-22): done.**
+- Real Codex data read first (Codex Desktop, CLI 0.153–0.160; 33 rollouts, zstd-compressed). Rollouts carry `item_completed` records (UserMessage, AgentMessage, CommandExecution with the real exit code, FileChange with paths, McpToolCall) and `token_usage_record`. Older rollouts without them fall back to model-facing messages. Helper threads (`thread_source` subagent / guardian review) are hidden like Claude Code sidechains.
+- `server/sources/codex.js` → the same summary and event shapes as Claude transcripts, so search, objectives, overlaps, summaries (on request) and evidence labels work unchanged. Commands become `exec_command` tool calls with "Exit code N" on failure; `apply_patch` writes count as file changes. Folder names from Codex's `local-projects` are used only for Codex's own internal folders.
+- `server/sources/chatgpt*.js` + `server/zip.js`: import from a zip or `conversations.json` (upload ≤ 512 MB, zip64 refused with a clear message). Keeps the branch ChatGPT shows (`current_node`), drops hidden and thinking nodes, keeps tool calls. Stored 0600 under `~/.orbit/imports/chatgpt/`; re-import updates by id; one-click delete. Not shown as a project.
+- Capabilities (`server/providers.js`): Codex and ChatGPT have resume, reply, live and versions off; summaries only on request (never in automatic runs). Enforced server-side too (resume 400, compare 404) and shown as a table in Settings › Other tools.
+- Usage: Claude meter counts Claude only; Codex tokens are reported beside it (OpenAI's `input_tokens` include cached input, split out as cache reads). No cost is guessed for Codex.
+- Continuation: the brief names the tool of the last session ("in Codex"); "Copy for another tool" gives a portable version that names the project folder. Resume is offered only for Claude sessions.
+- Not done: resuming Codex sessions from Orbit (`codex resume`) — the CLI is not installed here, so it could not be tested; ChatGPT import tested on a synthetic export in the documented format, not a real one.
+- Real data: 10 Codex sessions (22 helper threads hidden) in 4 projects; 55 checks recognised (42 pass, 13 fail), 180 file changes; index +0.6 s; Codex sessions appear in search.
+- Results: unit 97/97; e2e 86/86; strict audit 210 screens.
+
 ---
 
 ## 7. Regression protection
@@ -366,6 +377,8 @@ Each phase is released only when its criteria pass: unit tests, the Playwright a
 5. **No pricing in the 1.0 architecture.**
 6. **Accent colour: Ink (neutral)**, chosen 2026-12-21 over indigo: black primary buttons in light, white in dark; colour reserved for status (teal Waiting, amber Working) and the orange logo.
 7. **Background agents** have no process id in `claude agents --json`; "blocked" means parked and answerable any time. Replace the 3-day cutoff: under 7 days in Needs you, older in a collapsed "Waiting a long time" group with its age (never hidden, never called dead).
+
+9. **Colour carries meaning** (2026-12-22, revises 6): the user found the all-ink UI flat. Three clearly separated text tones (text / secondary / details), section headings in full text colour at 15px, a grey page behind white cards; indigo (`--act`) for everything clickable that is not a primary button and for selected navigation; status colours on sections (Needs you teal, Working amber, Continue edged indigo). Primary buttons stay ink.
 
 8. **The classic board stays permanently** (2026-12-22), as a Start page choice in Settings › Appearance. New designs ship next to the old ones; nothing is retired without approval.
 
