@@ -14,7 +14,8 @@ export interface Orbit {
   termSession: Record<string, string>; // termId -> session key it resumed
   tabs: Tab[];
   activeTab: Tab | null;
-  openSession: (s: Session, find?: string) => void;
+  openSession: (s: Session, find?: string, seq?: number) => void;
+  sessionSeq: Record<string, { seq: number; n: number }>; // session key -> message to show when it opens
   sessionFind: Record<string, string>; // session key -> text to find when it opens
   searchQuery: string;
   setSearchQuery: (q: string) => void;

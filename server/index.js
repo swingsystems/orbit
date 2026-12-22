@@ -29,6 +29,9 @@ import { Workbook } from './store.js';
 import { usageReport } from './usage.js';
 import { continuation, projectOutputs } from './continuation.js';
 import { Exclusions } from './privacy.js';
+import { EventCache, sessionEvidence, projectDecisions, hash } from './continuity.js';
+import { overlaps } from './evidence.js';
+import { backupPath, diffLines, readSide } from './versions.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const webDir = path.join(here, '..', 'dist', 'web');
@@ -201,6 +204,83 @@ export async function startServer({ port = 4777, openBrowser = true } = {}) {
     await indexer.refresh();
     search.builtAt = 0;
     return out;
+  });
+
+  // ---- Phase 4: continuity ---------------------------------------------------------------
+  const events4 = new EventCache();
+  const claudeDirOf = (s) => s.configDir || path.resolve(path.dirname(s.transcript), '..', '..');
+  // Outcomes with evidence labels, decisions with sources, checks run, and an outline of your requests.
+  app.get('/api/v2/session/evidence', async (req, reply) => {
+    const s = indexer.get(String(req.query.key || ''));
+    if (!s) return reply.code(404).send({ error: 'Session not found' });
+    if (exclusions.has(s.cwd)) return { outcomes: [], decisions: [], checks: [], writes: 0, outline: [], excluded: true };
+    const events = s.transcript ? await events4.get(s.transcript) : null;
+    return sessionEvidence(s, events, summaries.get(s), workbook);
+  });
+  app.post('/api/v2/outcomes', async (req, reply) => {
+    const { key, text, state } = req.body || {};
+    const s = indexer.get(String(key || ''));
+    if (!s || typeof text !== 'string') return reply.code(400).send({ error: 'Unknown outcome' });
+    const id = `${s.key}:${hash(text)}`;
+    if (state === 'accepted' || state === 'needs-review') workbook.put('outcomes', { id, key: s.key, text: text.slice(0, 300), state });
+    else if (state == null) { if (workbook.get('outcomes', id)) workbook.del('outcomes', id); }
+    else return reply.code(400).send({ error: 'Unknown state' });
+    return { ok: true };
+  });
+  app.get('/api/v2/project/decisions', async (req, reply) => {
+    const cwd = String(req.query.cwd || '');
+    if (!indexer.state.projects.some((p) => p.cwd === cwd)) return reply.code(404).send({ error: 'Project not found' });
+    if (exclusions.has(cwd)) return { decisions: [], unsourced: 0, excluded: true };
+    const full = indexer.all().filter((x) => x.cwd === cwd);
+    const sums = {};
+    for (const x of full) { const sm = summaries.get(x); if (sm) sums[x.key] = sm; }
+    return projectDecisions({ cwd, sessions: full, summaries: sums, workbook, cache: events4 });
+  });
+  app.post('/api/v2/decisions', async (req, reply) => {
+    const { id, cwd, text, action, correction, supersededBy } = req.body || {};
+    if (typeof id !== 'string' || !/^[0-9a-f]{12}:[0-9a-f]{12}$/.test(id) || typeof cwd !== 'string' || id.split(':')[0] !== hash(cwd)) return reply.code(400).send({ error: 'Unknown decision' });
+    if (action === 'reset') { if (workbook.get('decisions', id)) workbook.del('decisions', id); return { ok: true }; }
+    const base = { id, cwd, text: String(text || '').slice(0, 300) };
+    if (action === 'accept') workbook.put('decisions', { ...base, state: 'accepted' });
+    else if (action === 'supersede') workbook.put('decisions', { ...base, state: 'superseded', supersededBy: typeof supersededBy === 'string' ? supersededBy.slice(0, 40) : null });
+    else if (action === 'correct') {
+      if (typeof correction !== 'string' || !correction.trim()) return reply.code(400).send({ error: 'Write the corrected decision' });
+      workbook.put('decisions', { ...base, state: 'corrected', correction: correction.trim().slice(0, 500) });
+    } else return reply.code(400).send({ error: 'Unknown action' });
+    return { ok: true };
+  });
+  // Compare one saved version of a file with the next saved version (or the file as it is now).
+  app.get('/api/v2/session/compare', async (req, reply) => {
+    const s = indexer.get(String(req.query.key || ''));
+    if (!s || s.machine || !s.transcript) return reply.code(404).send({ error: 'Session not found' });
+    const file = String(req.query.path || ''), version = Number(req.query.version);
+    const claudeDir = claudeDirOf(s);
+    const all = (await loadFileVersions(s.transcript, { sessionId: s.id, claudeDir })).filter((v) => v.path === file);
+    const i = all.findIndex((v) => v.version === version);
+    if (i < 0) return reply.code(404).send({ error: 'Claude Code has no such version' });
+    const from = readSide(backupPath(claudeDir, s.id, all[i].backup) || '');
+    const next = all[i + 1];
+    const abs = path.isAbsolute(file) ? file : path.join(s.cwd || '', file);
+    const to = next ? readSide(backupPath(claudeDir, s.id, next.backup) || '') : readSide(abs);
+    const toLabel = next ? `Version ${next.version}` : 'The file now';
+    const diff = from.text != null && to.text != null ? diffLines(from.text, to.text) : null;
+    const accepted = workbook.get('accepted-versions', `${s.key}:${hash(file)}`);
+    return { path: file, from: { label: `Version ${version}`, at: all[i].at, ...from }, to: { label: toLabel, at: next?.at ?? null, ...to }, diff, accepted: accepted ? { version: accepted.version, at: accepted.at } : null };
+  });
+  app.post('/api/v2/versions/accept', async (req, reply) => {
+    const { key, path: file, version } = req.body || {};
+    const s = indexer.get(String(key || ''));
+    if (!s || typeof file !== 'string') return reply.code(400).send({ error: 'Unknown file' });
+    const id = `${s.key}:${hash(file)}`;
+    if (version == null) { if (workbook.get('accepted-versions', id)) workbook.del('accepted-versions', id); return { ok: true }; }
+    if (!Number.isFinite(version) && version !== 'now') return reply.code(400).send({ error: 'Unknown version' });
+    workbook.put('accepted-versions', { id, key: s.key, path: file, version });
+    return { ok: true };
+  });
+  // Files two sessions edited within a day of each other (one may overwrite the other).
+  app.get('/api/v2/overlaps', async (req) => {
+    const cwd = req.query.cwd ? String(req.query.cwd) : null;
+    return { overlaps: overlaps(indexer.all().filter((x) => !x.machine && (!cwd || x.cwd === cwd))) };
   });
 
   // ---- 2.0 read-only additions ---------------------------------------------------------

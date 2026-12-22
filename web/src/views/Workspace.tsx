@@ -48,7 +48,7 @@ export function Workspace() {
         <div className="ws-stage">
           {o.terms.map((t) => <TermView key={t.id} term={t} active={active?.type === 'term' && active.id === t.id} />)}
           {active?.type === 'session' && (
-            <div className="stage-pane"><SessionPane d={details[active.key] ?? null} err={errs[active.key] ?? null} initialFind={o.sessionFind[active.key]} /></div>
+            <div className="stage-pane"><SessionPane d={details[active.key] ?? null} err={errs[active.key] ?? null} initialFind={o.sessionFind[active.key]} jump={o.sessionSeq[active.key]} /></div>
           )}
           {active?.type === 'project' && <div className="stage-pane"><ProjectPane cwd={active.cwd} /></div>}
           {!active && (

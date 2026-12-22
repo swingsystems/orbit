@@ -146,10 +146,10 @@ export async function loadTranscriptEvents(file, { maxEvents = 3000 } = {}) {
         if (!text || r.isMeta) continue;
         events.push({ seq: events.length, uuid: r.uuid || null, kind: r.type, ts, text: truncate(text, 20000) });
       } else if (b.type === 'tool_use') {
-        events.push({ seq: events.length, uuid: r.uuid || null, kind: 'tool_use', ts, name: b.name, input: truncate(JSON.stringify(b.input ?? {}, null, 2), 4000) });
+        events.push({ seq: events.length, uuid: r.uuid || null, kind: 'tool_use', ts, name: b.name, id: b.id || null, input: truncate(JSON.stringify(b.input ?? {}, null, 2), 4000) });
       } else if (b.type === 'tool_result') {
         const c = typeof b.content === 'string' ? b.content : contentText(b.content);
-        events.push({ seq: events.length, uuid: r.uuid || null, kind: 'tool_result', ts, error: !!b.is_error, text: truncate(c || '', 4000) });
+        events.push({ seq: events.length, uuid: r.uuid || null, kind: 'tool_result', ts, error: !!b.is_error, forId: b.tool_use_id || null, text: truncate(c || '', 4000) });
       }
     }
   });

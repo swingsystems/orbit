@@ -30,6 +30,8 @@ const VIEWS = [
   { name: 'project-more', go: async (p) => { await openProj(p, 'acme-api'); await projTab(p, 'More'); } },
   { name: 'project-continue', go: async (p) => { await openProj(p, 'data-pipeline'); await p.getByRole('button', { name: 'Continue', exact: true }).click(); await p.waitForTimeout(500); } },
   { name: 'session', go: async (p) => { await openProj(p, 'acme-api'); await p.locator('.srow-main', { hasText: 'Rate limits for tenants' }).first().click(); await p.waitForTimeout(1200); } },
+  { name: 'session-evidence', go: async (p) => { await openProj(p, 'acme-api'); await projTab(p, 'Conversations'); await p.locator('.srow-main', { hasText: 'Orders endpoint latency' }).first().click(); await p.waitForTimeout(1500); await p.getByRole('button', { name: /^Outline/ }).click(); await p.waitForTimeout(300); } },
+  { name: 'session-compare', go: async (p) => { await openProj(p, 'acme-api'); await projTab(p, 'Conversations'); await p.locator('.srow-main', { hasText: 'Orders endpoint latency' }).first().click(); await p.waitForTimeout(1200); await p.getByRole('button', { name: 'Changes', exact: true }).click(); await p.waitForTimeout(600); await p.getByRole('button', { name: 'Compare with version 2' }).click(); await p.waitForTimeout(700); } },
   { name: 'session-changes', go: async (p) => { await openProj(p, 'acme-api'); await p.locator('.srow-main', { hasText: 'Orders endpoint latency' }).first().click(); await p.waitForTimeout(1200); await p.getByRole('button', { name: 'Changes', exact: true }).click(); await p.waitForTimeout(600); } },
   { name: 'lib-find', go: async (p) => { await lib(p, 'Find'); await p.locator('input[aria-label=Search]').fill('redis'); await p.waitForTimeout(700); } },
   { name: 'lib-timeline', go: async (p) => lib(p, 'Timeline') },
@@ -83,7 +85,13 @@ function inspect() {
     const scroller = (el) => { for (let e = el.parentElement; e; e = e.parentElement) { const o = getComputedStyle(e).overflowY; if (o === 'auto' || o === 'scroll') return e; } return null; };
     if (layer(a.el) && scroller(a.el) !== scroller(b.el)) continue;
     // Compare the actual line boxes: a wrapped inline element's outer box is not where its text is.
-    const hit = [...a.el.getClientRects()].some((ra) => [...b.el.getClientRects()].some((rb) => Math.min(ra.right, rb.right) - Math.max(ra.left, rb.left) > 4 && Math.min(ra.bottom, rb.bottom) - Math.max(ra.top, rb.top) > 4));
+    // Only the part of each line a person can see: text scrolled out of a scrolling box is clipped away.
+    const visible = (el) => {
+      const clips = [];
+      for (let e = el.parentElement; e; e = e.parentElement) { const s = getComputedStyle(e); if (s.overflowY !== 'visible' || s.overflowX !== 'visible') clips.push(e.getBoundingClientRect()); }
+      return [...el.getClientRects()].map((r) => clips.reduce((c, k) => ({ left: Math.max(c.left, k.left), right: Math.min(c.right, k.right), top: Math.max(c.top, k.top), bottom: Math.min(c.bottom, k.bottom) }), { left: r.left, right: r.right, top: r.top, bottom: r.bottom })).filter((r) => r.right > r.left && r.bottom > r.top);
+    };
+    const hit = visible(a.el).some((ra) => visible(b.el).some((rb) => Math.min(ra.right, rb.right) - Math.max(ra.left, rb.left) > 4 && Math.min(ra.bottom, rb.bottom) - Math.max(ra.top, rb.top) > 4));
     if (hit && getComputedStyle(a.el).position !== 'fixed' && getComputedStyle(b.el).position !== 'fixed') issues.push({ kind: 'text overlaps', at: `${where(a.el)} × ${where(b.el)}`, text: `${label(a.el)} | ${label(b.el)}` });
   }
   if (innerWidth < 500) for (const el of document.querySelectorAll('button, a, [role=button], input, select')) {

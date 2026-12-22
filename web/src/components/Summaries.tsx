@@ -1,6 +1,6 @@
 import { PanelShell } from './PanelShell';
 import { useEffect, useRef, useState } from 'react';
-import { api, type SessionDetail, type Summary, type SumModel } from '../api';
+import { api, type Evidence, type Outcome, type SessionDetail, type Summary, type SumModel } from '../api';
 import { useOrbit } from '../ctx';
 import { ago, compact, usd } from '../util';
 
@@ -14,7 +14,7 @@ export function Sparkle({ size = 14 }: { size?: number }) {
 }
 
 /** Summary block at the top of a session: the summary itself, or a button to make one. */
-export function SummaryCard({ d }: { d: SessionDetail }) {
+export function SummaryCard({ d, ev, onJump, onMark }: { d: SessionDetail; ev?: Evidence | null; onJump?: (seq: number) => void; onMark?: (o: Outcome, state: 'accepted' | 'needs-review' | null) => void }) {
   const o = useOrbit();
   const [sum, setSum] = useState<Summary | null>(d.summary);
   const [open, setOpen] = useState(() => lsGet('orbit.sumOpen') !== '0');
@@ -65,8 +65,13 @@ export function SummaryCard({ d }: { d: SessionDetail }) {
         <div className="sum-body">
           <p className="sum-text">{sum.summary}</p>
           <div className="sum-cols">
-            <List title="Done" items={sum.done} />
-            <List title="Decided" items={sum.decisions} />
+            {ev?.outcomes.length ? <Outcomes items={ev.outcomes} onJump={onJump} onMark={onMark} /> : <List title="Done" items={sum.done} />}
+            {ev?.decisions.length ? (
+              <div className="sum-list">
+                <h4>Decided</h4>
+                <ul>{ev.decisions.map((x, i) => <li key={i}>{x.text}{x.source && onJump ? <> <button className="linkish src" onClick={() => onJump(x.source!.seq)} title={x.source.excerpt}>source</button></> : null}</li>)}</ul>
+              </div>
+            ) : <List title="Decided" items={sum.decisions} />}
             <List title="Left open" items={sum.open} tone="open" />
           </div>
           <footer>
@@ -79,6 +84,35 @@ export function SummaryCard({ d }: { d: SessionDetail }) {
         </div>
       )}
     </section>
+  );
+}
+
+const LABEL: Record<Outcome['label'], string> = { verified: 'Verified', reported: 'Reported', 'needs-review': 'Needs review', accepted: 'Accepted' };
+
+/** "Done" items with what backs them: Verified (a recorded check), Reported (only the summary says so), Needs review, or Accepted by you. */
+function Outcomes({ items, onJump, onMark }: { items: Outcome[]; onJump?: (seq: number) => void; onMark?: (o: Outcome, state: 'accepted' | 'needs-review' | null) => void }) {
+  return (
+    <div className="sum-list">
+      <h4>Done</h4>
+      <ul className="outcomes">
+        {items.map((x) => (
+          <li key={x.id}>
+            <span className={`olabel ${x.label}`} title={x.label === 'accepted' ? `You accepted this. Orbit's own label: ${LABEL[x.auto]}. ${x.why}` : x.why}>{LABEL[x.label]}</span>
+            <span className="otext">{x.text}</span>
+            <span className="oacts">
+              {x.evidence && onJump && <button className="linkish" onClick={() => onJump(x.evidence!.seq)} title={x.evidence.cmd}>{x.evidence.ok ? 'see check' : 'see failure'}</button>}
+              {!x.evidence && x.source && onJump && <button className="linkish" onClick={() => onJump(x.source!.seq)} title={x.source.excerpt}>source</button>}
+              {onMark && (x.markedAt
+                ? <button className="linkish" onClick={() => onMark(x, null)}>Undo</button>
+                : <>
+                    <button className="linkish" onClick={() => onMark(x, 'accepted')} title="You checked it and it is right">Accept</button>
+                    {x.label !== 'needs-review' && <button className="linkish" onClick={() => onMark(x, 'needs-review')} title="Flag it to look at again">Flag</button>}
+                  </>)}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 

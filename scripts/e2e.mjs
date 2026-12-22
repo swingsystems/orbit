@@ -171,6 +171,64 @@ try {
   const afterDel = (await api('/api/session?key=' + encodeURIComponent(kept.key))).body;
   check(del.status === 200 && del.body.sessions === 1 && afterDel.transcriptPath === transcriptBefore && !afterDel.archive, 'delete removes only Orbit\'s copy; Claude Code\'s transcript remains');
 
+  // ---- Phase 4: evidence labels, decisions with sources, version compare ---------------------
+  const { applyOps } = await import('../server/versions.js');
+  const fsx = await import('node:fs');
+  const idx4 = (await api('/api/index')).body;
+  const orders = idx4.sessions.find((x) => x.displayTitle === 'Orders endpoint latency');
+  const hooks = idx4.sessions.find((x) => x.displayTitle === 'Webhook retry tests');
+  const ev = (await api('/api/v2/session/evidence?key=' + encodeURIComponent(orders.key))).body;
+  const lab = Object.fromEntries(ev.outcomes.map((x) => [x.text, x]));
+  const reg = lab['Added a latency regression test with a 250 ms budget'];
+  check(reg?.label === 'verified' && reg.evidence?.cmd === 'npm test -- orders' && reg.evidence.ok, `a claim backed by a passing test run after the last edit is Verified (${reg?.label})`);
+  check(lab['Added covering index orders(tenant_id, created_at) INCLUDE (status, total)']?.label === 'reported', 'a claim nothing checks stays Reported');
+  const ev2 = (await api('/api/v2/session/evidence?key=' + encodeURIComponent(hooks.key))).body;
+  check(ev2.outcomes.find((x) => /integration tests/.test(x.text))?.label === 'needs-review', 'a claim whose last test run failed Needs review');
+  check(ev.outcomes.concat(ev2.outcomes).every((x) => x.label !== 'verified' || (x.evidence && x.evidence.ok)), 'no outcome is Verified without a matching passing result');
+  // In the UI: labels show, and "see check" jumps to the command in the conversation.
+  await page.locator('.side-nav button', { hasText: 'Projects' }).click(); await page.waitForTimeout(500);
+  await page.locator('.crumbs button', { hasText: /^Projects$/ }).click(); await page.waitForTimeout(500); // Projects remembers where you were
+  await page.locator('.prow-main', { hasText: 'acme-api' }).first().click(); await page.waitForTimeout(1000);
+  await page.locator('.proj-tabs button', { hasText: 'Conversations' }).click(); await page.waitForTimeout(300);
+  await page.locator('.srow-main', { hasText: 'Orders endpoint latency' }).first().click(); await page.waitForTimeout(1500);
+  const labels = await page.locator('.outcomes .olabel').allInnerTexts();
+  check(labels.includes('Verified') && labels.includes('Reported'), `session shows evidence labels (${labels.join(', ')})`);
+  await page.locator('.outcomes li', { hasText: 'latency regression test' }).getByRole('button', { name: 'see check' }).click(); await page.waitForTimeout(700);
+  const tgt = page.locator('.ev-target');
+  check(await tgt.count() === 1 && /npm test -- orders/.test(await tgt.innerText()) && await tgt.isVisible(), '"see check" opens the exact command in the conversation');
+  await page.locator('.outcomes li', { hasText: 'covering index' }).getByRole('button', { name: 'Accept' }).click(); await page.waitForTimeout(600);
+  const evA = (await api('/api/v2/session/evidence?key=' + encodeURIComponent(orders.key))).body;
+  check(evA.outcomes.find((x) => /covering index/.test(x.text))?.label === 'accepted', 'Accept is saved (Orbit remembers your verdict)');
+  check(await page.getByRole('button', { name: /^Outline · \d+/ }).count() === 1, 'conversation outline is offered');
+  // Decisions: every one shown has a source; the source opens the message.
+  const dd = (await api('/api/v2/project/decisions?cwd=' + encodeURIComponent(acme))).body;
+  check(dd.decisions.length >= 2 && dd.decisions.every((x) => x.sources.length > 0), `every decision shown links to a source message (${dd.decisions.length} shown, ${dd.unsourced} without source hidden)`);
+  await page.locator('.crumbs button', { hasText: 'acme-api' }).click(); await page.waitForTimeout(800);
+  await page.locator('.proj-tabs button', { hasText: 'Decisions' }).click(); await page.waitForTimeout(800);
+  const row = page.locator('.dec-row', { hasText: 'keyset-based' });
+  await row.getByRole('button', { name: 'Accept' }).click(); await page.waitForTimeout(800);
+  check(/Accepted/.test(await page.locator('.dec-row', { hasText: 'keyset-based' }).innerText()), 'accepting a decision is saved');
+  await page.locator('.dec-row', { hasText: 'keyset-based' }).locator('.dec-src button').first().click(); await page.waitForTimeout(1400);
+  check(/keyset-based/.test(await page.locator('.ev-target').innerText().catch(() => '')), 'a decision\'s source opens the message it came from');
+  // Version compare equals Claude Code's saved copies byte for byte.
+  const vs = (await api('/api/v2/session/versions?key=' + encodeURIComponent(orders.key))).body.versions;
+  const file = vs[0].path;
+  const cmp = (await api(`/api/v2/session/compare?key=${encodeURIComponent(orders.key)}&path=${encodeURIComponent(file)}&version=1`)).body;
+  const sess = (await api('/api/session?key=' + encodeURIComponent(orders.key))).body;
+  const fh = path.join(path.dirname(sess.transcriptPath), '..', '..', 'file-history', orders.id);
+  const disk1 = fsx.readFileSync(path.join(fh, vs[0].backup), 'utf8'), disk2 = fsx.readFileSync(path.join(fh, vs[1].backup), 'utf8');
+  check(cmp.from.text === disk1 && cmp.to.text === disk2 && applyOps(cmp.from.text, cmp.diff.hunks).join('\n') + '\n' === disk2, 'version compare matches Claude Code\'s file history exactly');
+  await page.locator('.crumbs button', { hasText: 'acme-api' }).click(); await page.waitForTimeout(800);
+  await page.locator('.proj-tabs button', { hasText: 'Conversations' }).click(); await page.waitForTimeout(300);
+  await page.locator('.srow-main', { hasText: 'Orders endpoint latency' }).first().click(); await page.waitForTimeout(1200);
+  await page.getByRole('button', { name: 'Changes', exact: true }).click(); await page.waitForTimeout(600);
+  await page.getByRole('button', { name: 'Compare with version 2' }).click(); await page.waitForTimeout(700);
+  check(await page.locator('.diff .dl.add').count() > 0 && await page.locator('.diff .dl.del').count() > 0, 'the Changes tab shows the line diff');
+  await page.getByRole('button', { name: 'Accept version 1' }).click(); await page.waitForTimeout(600);
+  check((await api(`/api/v2/session/compare?key=${encodeURIComponent(orders.key)}&path=${encodeURIComponent(file)}&version=1`)).body.accepted?.version === 1, 'accepting a version is saved');
+  const ov = await api('/api/v2/overlaps');
+  check(ov.status === 200 && Array.isArray(ov.body.overlaps), 'overlap check available');
+
   check(errors.length === 0, `no script errors${errors.length ? `: ${errors[0]}` : ''}`);
 } finally { await browser.close(); server.kill(); }
 

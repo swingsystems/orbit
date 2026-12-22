@@ -1,6 +1,6 @@
 # Orbit 2.0: architecture, gap analysis and implementation plan
 
-Status: **approved 2026-12-21 (see section 8). Phases 0–3 built; Phase 3 awaiting review (1.0 release needs approval).**
+Status: **approved 2026-12-21 (see section 8). Phases 0–3 committed; Phase 4 built (suggested objectives still to do); 1.0 release needs approval.**
 Inputs: the Orbit 2.0 product strategy (ChatGPT), the Orbit redesign brief, community research, and an audit of the current code.
 
 ---
@@ -193,7 +193,7 @@ Action: **Reuse** (as is), **Refactor** (same feature, new home or internals), *
 | 39 | ChatGPT import | none | Import from a user-chosen export file | New | 5 |
 | 40 | Portable context package | handoff export | Provider-neutral continuation brief | Refactor | 5 |
 
-**Nothing is removed.** Every 0.5 page maps to a 2.0 home (section 5). The classic UI stays reachable from Settings until 1.0 is accepted.
+**Nothing is removed.** Every 0.5 page maps to a 2.0 home (section 5). The classic board stays permanently, as a choice in Settings › Appearance (decision 8).
 
 ---
 
@@ -322,6 +322,18 @@ Each phase is released only when its criteria pass: unit tests, the Playwright a
 - No outcome is labelled "Recorded" without a matching tool result.
 - Version compare matches the file-history content exactly (test).
 
+**Phase 4 status (2026-12-22): built except suggested objectives.**
+- `server/evidence.js`: checks are recognised by the program that starts a shell segment (never words elsewhere, never here-document bodies). Labels: Verified (a passing check of the claimed kind after the last file change), Needs review (the last such check failed), Reported (anything else), Accepted (you). When `|`, `;` or `||` hides the exit code, the runner's own printed summary (e.g. "Tests 70 passed", "1 failing") or an echoed `exit $?` is used; unclear output stays Reported. A file write alone never verifies a claim.
+- Decisions with sources: matched to the transcript message they came from (distinctive-word overlap ≥ 50%, ≥ 2 words). Unsourced decisions are counted, not shown. Accept, correct and supersede are stored in the workbook (`decisions`); outcome verdicts in `outcomes`; accepted file versions in `accepted-versions`.
+- Deep links: any source or check opens the session at that exact message (tool calls unfold, the result too).
+- Version compare: Myers line diff of Claude Code's file-history copies (or the file now); accepted version per file.
+- Overlapping edits: files two sessions edited within a day; on Now only when one is still running, on the project overview always.
+- Conversation outline: your requests in a session, click to jump.
+- Real data (196 sessions with transcripts): 128 checks recognised; 126 had their exit code hidden by a pipe, of which test runs 61 pass / 6 fail / 9 unclear, builds 63 / 3 / 3, type checks 5 / 2 / 47 unclear (tsc output mixed with other commands). Only 1 session has an AI summary, so most outcomes are Reported until summaries are run.
+- Results: unit 83/83; e2e 63/63 (incl. no Verified without a matching passing result, every decision shown has a source, compare equals file-history bytes); strict audit 186 screens.
+- The audit's overlap check now measures only the visible part of text (clipped by scroll boxes), which removed false positives without hiding visible overlaps.
+- Not done: suggested objectives.
+
 ### Phase 5: Beyond Claude Code (2.0)
 
 - Codex adapter (after reading real Codex logs); ChatGPT import from a user-chosen export; provider-neutral continuation brief; normalised usage with per-provider caveats.
@@ -339,7 +351,7 @@ Each phase is released only when its criteria pass: unit tests, the Playwright a
 - **Snapshot tests on demo data for `/api/index`** before and after each refactor.
 - **Playwright audit in CI.** New end-to-end flows: answer (Orbit terminal), resume, continue from note, restore deleted, search deep link.
 - **Data compatibility:** `~/.orbit` read without migration loss; archive manifest v2 untouched; summaries cache reused.
-- **Classic UI behind a Settings switch** until 1.0 is accepted; removed only with your approval.
+- **Classic board kept permanently** behind Settings › Appearance › Start page; the parity test guards it.
 - **Real-data run before each release,** on your machine, with long titles, hundreds of sessions and stale agents.
 
 ---
@@ -353,6 +365,8 @@ Each phase is released only when its criteria pass: unit tests, the Playwright a
 5. **No pricing in the 1.0 architecture.**
 6. **Accent colour: Ink (neutral)**, chosen 2026-12-21 over indigo: black primary buttons in light, white in dark; colour reserved for status (teal Waiting, amber Working) and the orange logo.
 7. **Background agents** have no process id in `claude agents --json`; "blocked" means parked and answerable any time. Replace the 3-day cutoff: under 7 days in Needs you, older in a collapsed "Waiting a long time" group with its age (never hidden, never called dead).
+
+8. **The classic board stays permanently** (2026-12-22), as a Start page choice in Settings › Appearance. New designs ship next to the old ones; nothing is retired without approval.
 
 ### Original questions
 

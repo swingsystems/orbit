@@ -81,7 +81,7 @@ export interface IndexData {
   machines?: Machine[];
 }
 
-export interface TEvent { kind: 'user' | 'assistant' | 'tool_use' | 'tool_result'; ts: number; text?: string; name?: string; input?: string; error?: boolean }
+export interface TEvent { seq: number; uuid?: string | null; kind: 'user' | 'assistant' | 'tool_use' | 'tool_result'; ts: number; text?: string; name?: string; input?: string; error?: boolean }
 export interface SessionDetail extends Session {
   transcriptPath: string | null; events: TEvent[] | null; summary: Summary | null; filesTouched: string[]; promptLog: { ts: number; text: string }[] | null;
 }
@@ -110,6 +110,15 @@ export interface SearchGroup {
   count: number; score: number; lastTs: number; hits: { kind: HitKind; ts: number; text: string }[];
 }
 export interface SearchResult { groups: SearchGroup[]; total: number; matches: number; terms: string[]; ms: number; docs: number; chars: number; indexing: boolean }
+export type OutcomeLabel = 'verified' | 'reported' | 'needs-review' | 'accepted';
+export interface Source { seq: number; uuid: string | null; ts: number; kind: 'user' | 'assistant'; score: number; excerpt: string }
+export interface Check { seq: number; cmd: string; ok: boolean; exit: number; kinds: string[]; masked: boolean; ts: number }
+export interface Outcome { id: string; text: string; label: OutcomeLabel; auto: OutcomeLabel; why: string; evidence: { seq: number; cmd: string; ok: boolean; exit: number } | null; markedAt: number | null; source: Source | null }
+export interface Evidence { outcomes: Outcome[]; decisions: { text: string; source: Source | null }[]; checks: Check[]; writes: number; outline: { seq: number; ts: number; text: string }[]; stale?: boolean; excluded?: boolean }
+export interface Decision { id: string; text: string; sources: (Source & { key: string; title: string })[]; firstAt: number; lastAt: number; state: 'proposed' | 'accepted' | 'superseded' | 'corrected'; correction: string | null; supersededBy: string | null; markedAt: number | null }
+export interface DiffLine { t: ' ' | '-' | '+'; a?: number; b?: number; s: string }
+export interface Compare { path: string; from: { label: string; at: number; text?: string; error?: string }; to: { label: string; at: number | null; text?: string; error?: string }; diff: { tooBig: boolean; hunks: { lines: DiffLine[] }[]; added: number; removed: number } | null; accepted: { version: number | 'now'; at: number } | null }
+export interface Overlap { file: string; cwd: string | null; live: number; sessions: { key: string; title: string; live: boolean; lastActiveAt: number }[] }
 export interface FileVersion { path: string; version: number; backup: string; at: number; messageId: string | null; available: boolean }
 export interface ContinueOption { id: 'running' | 'resume' | 'note' | 'new'; available: boolean; label: string; evidence: string[]; unavailable?: string | null; sessionKey?: string; noteId?: string; title?: string }
 export interface ProjectDetail {
@@ -195,6 +204,13 @@ export const api = {
   addMachine: (b: { name: string; host: string; command: string }) => req<Machine[]>('POST', '/api/machines', b),
   refreshMachine: (name: string) => req<Machine[]>('POST', `/api/machines/${encodeURIComponent(name)}/refresh`, {}),
   removeMachine: (name: string) => req<Machine[]>('DELETE', `/api/machines/${encodeURIComponent(name)}`),
+  evidence: (key: string) => req<Evidence>('GET', `/api/v2/session/evidence?key=${encodeURIComponent(key)}`),
+  markOutcome: (key: string, text: string, state: 'accepted' | 'needs-review' | null) => req<{ ok: boolean }>('POST', '/api/v2/outcomes', { key, text, state }),
+  decisions: (cwd: string) => req<{ decisions: Decision[]; unsourced: number; excluded?: boolean }>('GET', `/api/v2/project/decisions?cwd=${encodeURIComponent(cwd)}`),
+  markDecision: (b: { id: string; cwd: string; text: string; action: 'accept' | 'supersede' | 'correct' | 'reset'; correction?: string; supersededBy?: string }) => req<{ ok: boolean }>('POST', '/api/v2/decisions', b),
+  compare: (key: string, path: string, version: number) => req<Compare>('GET', `/api/v2/session/compare?key=${encodeURIComponent(key)}&path=${encodeURIComponent(path)}&version=${version}`),
+  acceptVersion: (key: string, path: string, version: number | 'now' | null) => req<{ ok: boolean }>('POST', '/api/v2/versions/accept', { key, path, version }),
+  overlaps: (cwd?: string) => req<{ overlaps: Overlap[] }>('GET', `/api/v2/overlaps${cwd ? `?cwd=${encodeURIComponent(cwd)}` : ''}`),
   privacy: () => req<{ exclusions: { cwd: string; at: number }[] }>('GET', '/api/v2/privacy'),
   setPrivacy: (cwd: string, excluded: boolean) => req<{ exclusions: { cwd: string; at: number }[] }>('POST', '/api/v2/privacy', { cwd, excluded }),
   forgetArchive: (b: { keys: string[] } | { project: string }) => req<{ sessions: number; files: number; bytes: number }>('POST', '/api/v2/archive/forget', { ...b, confirm: true }),

@@ -438,7 +438,7 @@
     "output": 11520
    },
    "transcript": true,
-   "transcriptBytes": 17141,
+   "transcriptBytes": 23845,
    "userTurns": 18,
    "version": "2.1.300"
   },
@@ -716,7 +716,7 @@
     "output": 16000
    },
    "transcript": true,
-   "transcriptBytes": 23594,
+   "transcriptBytes": 24590,
    "userTurns": 25,
    "version": "2.1.300"
   },

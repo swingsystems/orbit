@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { api, type ContinueOption, type Handoff, type ProjectDetail, type Session } from '../api';
+import { api, type ContinueOption, type Decision, type Handoff, type Overlap, type ProjectDetail, type Session } from '../api';
 import { useOrbit } from '../ctx';
 import { FolderToolkit } from '../components/FolderToolkit';
 import { Spark } from '../components/bits';
@@ -21,6 +21,9 @@ export function ProjectPage({ cwd }: { cwd: string }) {
   const [err, setErr] = useState<string | null>(null);
   const [tab, setTab] = useState<TabId>('overview');
   const [cont, setCont] = useState(false);
+  const [dec, setDec] = useState<{ decisions: Decision[]; unsourced: number; excluded?: boolean } | null>(null);
+  const [over, setOver] = useState<Overlap[]>([]);
+  const [decTick, setDecTick] = useState(0);
   const p = o.data.projects.find((x) => x.cwd === cwd);
   const stamp = p ? `${p.lastActiveAt}|${p.live}|${p.sessions}` : '';
 
@@ -28,8 +31,10 @@ export function ProjectPage({ cwd }: { cwd: string }) {
   useEffect(() => {
     let alive = true;
     api.project(cwd).then((r) => { if (alive) { setD(r); setErr(null); } }).catch((e) => alive && setErr(e.message));
+    api.decisions(cwd).then((r) => { if (alive) setDec(r); }).catch(() => {});
+    api.overlaps(cwd).then((r) => { if (alive) setOver(r.overlaps); }).catch(() => {});
     return () => { alive = false; };
-  }, [cwd, stamp]);
+  }, [cwd, stamp, decTick]);
 
   if (err) return <div className="pane-empty error">{err}</div>;
   if (!d || !p) return <div className="pane-empty"><div className="spinner" /> Reading the project…</div>;
@@ -38,12 +43,11 @@ export function ProjectPage({ cwd }: { cwd: string }) {
   const latestWithSummary = sessions.find((s) => d.summaries[s.key]);
   const sum = latestWithSummary ? d.summaries[latestWithSummary.key] : null;
   const open = [...new Set(sessions.slice(0, 5).flatMap((s) => d.summaries[s.key]?.open ?? []))].slice(0, 8);
-  const decisions = sessions.flatMap((s) => (d.summaries[s.key]?.decisions ?? []).map((text) => ({ text, s, at: d.summaries[s.key].at })));
   const notes = [...d.notes].sort((a, b) => b.mtime - a.mtime);
   const knowledgeCount = (d.memory?.instructions.length ?? 0) + (d.memory?.notes.length ?? 0) + notes.length;
   const tabs: [TabId, string, number | null][] = [
     ['overview', 'Overview', null], ['conversations', 'Conversations', sessions.length], ['outputs', 'Outputs', d.outputs.length],
-    ['knowledge', 'Knowledge', knowledgeCount], ['decisions', 'Decisions', decisions.length], ['more', 'More', null],
+    ['knowledge', 'Knowledge', knowledgeCount], ['decisions', 'Decisions', dec?.decisions.length ?? null], ['more', 'More', null],
   ];
 
   return (
@@ -74,6 +78,7 @@ export function ProjectPage({ cwd }: { cwd: string }) {
         {tab === 'overview' && (
           <div className="proj-grid">
             <section className="proj-sec">
+              {over.length > 0 && <OverlapNote list={over} cwd={cwd} />}
               <h3 className="now-label">Where this stands</h3>
               {sum && latestWithSummary ? (
                 <div className="stand">
@@ -155,14 +160,12 @@ export function ProjectPage({ cwd }: { cwd: string }) {
 
         {tab === 'decisions' && (
           <section className="proj-sec">
-            <p className="faint proj-note">Decisions reported by AI summaries of this project's sessions. They are what the summaries say was decided, not something you have confirmed.</p>
-            {decisions.length === 0 && <p className="dim">No decisions reported yet. Summaries list decisions when a session makes one.</p>}
-            {decisions.map((x, i) => (
-              <div key={i} className="dec-row">
-                <p>{x.text}</p>
-                <span className="faint">Reported · <button className="linkish" onClick={() => o.openSession(x.s)}>{x.s.displayTitle}</button> · {when(x.at)}</span>
-              </div>
-            ))}
+            <p className="faint proj-note">Decisions the AI summaries found in this project's sessions, each with the message it came from. Mark the ones you stand by as accepted, and correct or retire the rest; Orbit remembers.</p>
+            {!dec ? <div className="spinner" />
+              : dec.excluded ? <p className="dim">This project is private, so Orbit does not read its decisions.</p>
+              : dec.decisions.length === 0 ? <p className="dim">No decisions with a source yet. Summaries list decisions when a session makes one.</p>
+              : dec.decisions.map((x) => <DecisionRow key={x.id} x={x} cwd={cwd} all={dec.decisions} onChange={() => setDecTick((n) => n + 1)} />)}
+            {dec && dec.unsourced > 0 && <p className="faint small">{dec.unsourced} decision{dec.unsourced === 1 ? '' : 's'} from summaries {dec.unsourced === 1 ? 'is' : 'are'} not shown because Orbit could not find the message {dec.unsourced === 1 ? 'it' : 'they'} came from.</p>}
           </section>
         )}
 
@@ -272,6 +275,77 @@ function ContinuePanel({ d, onClose }: { d: ProjectDetail; onClose: () => void }
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+const STATE: Record<Decision['state'], string> = { proposed: 'Reported', accepted: 'Accepted', superseded: 'Superseded', corrected: 'Corrected' };
+
+/** One decision: what was decided, where (a link to the message), and your verdict on it. */
+function DecisionRow({ x, cwd, all, onChange }: { x: Decision; cwd: string; all: Decision[]; onChange: () => void }) {
+  const o = useOrbit();
+  const [fix, setFix] = useState<string | null>(null);
+  const [sup, setSup] = useState(false);
+  const act = async (action: 'accept' | 'supersede' | 'correct' | 'reset', extra: { correction?: string; supersededBy?: string } = {}) => {
+    try { await api.markDecision({ id: x.id, cwd, text: x.text, action, ...extra }); setFix(null); setSup(false); onChange(); } catch (e) { o.flash((e as Error).message); }
+  };
+  const open = (src: Decision['sources'][number]) => { const s = o.data.sessions.find((y) => y.key === src.key); if (s) o.openSession(s, undefined, src.seq); };
+  const by = x.supersededBy ? all.find((y) => y.id === x.supersededBy) : null;
+  return (
+    <div className={`dec-row ${x.state}`}>
+      <div className="dec-main">
+        <span className={`olabel ${x.state === 'accepted' ? 'accepted' : x.state === 'proposed' ? 'reported' : 'muted'}`}>{STATE[x.state]}</span>
+        <p className={x.state === 'superseded' || x.state === 'corrected' ? 'struck' : ''}>{x.text}</p>
+      </div>
+      {x.correction && <p className="dec-fix"><b>Corrected:</b> {x.correction}</p>}
+      {x.state === 'superseded' && <p className="dec-fix faint">{by ? <>Replaced by “{by.text}”</> : 'No longer applies.'}</p>}
+      <p className="faint small dec-src">
+        From {x.sources.slice(0, 3).map((src, i) => <span key={`${src.key}:${src.seq}`}>{i ? ', ' : ''}<button className="linkish" onClick={() => open(src)} title={src.excerpt}>“{src.title}”</button></span>)}
+        {x.sources.length > 3 ? ` and ${x.sources.length - 3} more` : ''} · {when(x.lastAt)}
+      </p>
+      <blockquote className="dec-quote">{x.sources[0].excerpt}</blockquote>
+      {fix != null ? (
+        <div className="dec-edit">
+          <textarea rows={2} value={fix} onChange={(e) => setFix(e.target.value)} aria-label="Corrected decision" />
+          <button className="ghost small" onClick={() => setFix(null)}>Cancel</button>
+          <button className="primary small" disabled={!fix.trim()} onClick={() => act('correct', { correction: fix })}>Save correction</button>
+        </div>
+      ) : sup ? (
+        <div className="dec-edit">
+          <select aria-label="Replaced by" defaultValue="" onChange={(e) => act('supersede', { supersededBy: e.target.value || undefined })}>
+            <option value="" disabled>Replaced by which decision?</option>
+            {all.filter((y) => y.id !== x.id).map((y) => <option key={y.id} value={y.id}>{y.text.slice(0, 90)}</option>)}
+          </select>
+          <button className="ghost small" onClick={() => act('supersede')}>It just no longer applies</button>
+          <button className="ghost small" onClick={() => setSup(false)}>Cancel</button>
+        </div>
+      ) : (
+        <div className="dec-acts">
+          {x.state === 'proposed' ? <>
+            <button className="small" onClick={() => act('accept')}>Accept</button>
+            <button className="ghost small" onClick={() => setFix(x.text)}>Correct</button>
+            <button className="ghost small" onClick={() => setSup(true)}>Superseded</button>
+          </> : <button className="ghost small" onClick={() => act('reset')}>Undo</button>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Two sessions edited the same file within a day: one may undo the other's work. */
+export function OverlapNote({ list, cwd }: { list: Overlap[]; cwd?: string | null }) {
+  const o = useOrbit();
+  const rel = (f: string, c: string | null) => (c && f.startsWith(c + '/') ? f.slice(c.length + 1) : f.split('/').pop());
+  const first = list[0];
+  return (
+    <div className="overlap" role="note">
+      <b>{list.length === 1 ? 'Two sessions edited the same file' : `${list.length} files were edited by more than one session`}</b>
+      <span> in the last day{first.live ? ', and one is still running' : ''}. One may overwrite the other's changes.</span>
+      <ul>
+        {list.slice(0, 4).map((x) => (
+          <li key={x.file}><code>{rel(x.file, cwd ?? x.cwd)}</code>: {x.sessions.map((s, i) => <span key={s.key}>{i ? ' and ' : ''}<button className="linkish" onClick={() => { const ss = o.data.sessions.find((y) => y.key === s.key); if (ss) o.openSession(ss); }}>{s.title}</button>{s.live ? ' (running)' : ''}</span>)}</li>
+        ))}
+      </ul>
     </div>
   );
 }

@@ -62,6 +62,7 @@ export default function App() {
   const [handoffFocus, setHandoffFocus] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [sessionFind, setSessionFind] = useState<Record<string, string>>({});
+  const [sessionSeq, setSessionSeq] = useState<Record<string, { seq: number; n: number }>>({});
   const [summaries, setSummaries] = useState<SummaryStatus | null>(null);
   const [sumPanel, setSumPanel] = useState<{ then?: () => void } | null>(null);
   const refreshSummaries = useCallback(async () => { try { setSummaries(await api.summaries()); } catch {} }, []);
@@ -140,8 +141,9 @@ export default function App() {
     });
   }, []);
 
-  const openSession = useCallback((s: Session, find?: string) => {
+  const openSession = useCallback((s: Session, find?: string, seq?: number) => {
     setSessionFind((x) => ({ ...x, [s.key]: find ?? '' }));
+    if (seq != null) setSessionSeq((x) => ({ ...x, [s.key]: { seq, n: (x[s.key]?.n ?? 0) + 1 } })); // n: jump again to the same message
     focusTab({ type: 'session', key: s.key });
   }, [focusTab]);
   const openSessionRef = useRef(openSession);
@@ -208,7 +210,7 @@ export default function App() {
 
   const ctx: Orbit = {
     data, home, page, setPage, terms, termSession, tabs, activeTab,
-    openSession, openProject, focusTab, closeTab, sessionFind, searchQuery, setSearchQuery,
+    openSession, openProject, focusTab, closeTab, sessionFind, sessionSeq, searchQuery, setSearchQuery,
     projView, showProjects: () => { setProjView({ mode: 'list', cwd: null }); setPage('workspace'); },
     resume: (s) => openTerm({ mode: 'resume', key: s.key }, s.key),
     newHere: (cwd, prompt) => openTerm({ mode: 'new', cwd, prompt }),

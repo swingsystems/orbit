@@ -105,6 +105,50 @@ Open question: rerun with the long-context split before deciding.
 `],
 ];
 
+
+// Tool calls, results and Claude Code file-history snapshots for a few sessions, so evidence labels,
+// decision sources and version compare have something real to work with in the demo.
+const ORDERS_V1 = `export async function listOrders(db, tenant, cursor) {\n  const orders = await db.query('SELECT * FROM orders WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT 50', [tenant]);\n  for (const o of orders) {\n    o.items = await db.query('SELECT * FROM line_items WHERE order_id = $1', [o.id]);\n  }\n  return orders;\n}\n`;
+const ORDERS_V2 = `export async function listOrders(db, tenant, cursor) {\n  const orders = await db.query(\n    'SELECT id, status, total, created_at FROM orders WHERE tenant_id = $1 AND created_at < $2 ORDER BY created_at DESC LIMIT 50',\n    [tenant, cursor ?? new Date()],\n  );\n  for (const o of orders) {\n    o.items = await db.query('SELECT * FROM line_items WHERE order_id = $1', [o.id]);\n  }\n  return orders;\n}\n`;
+const ORDERS_NOW = `export async function listOrders(db, tenant, cursor) {\n  const orders = await db.query(\n    'SELECT id, status, total, created_at FROM orders WHERE tenant_id = $1 AND created_at < $2 ORDER BY created_at DESC LIMIT 50',\n    [tenant, cursor ?? new Date()],\n  );\n  const items = await db.query('SELECT * FROM line_items WHERE order_id = ANY($1)', [orders.map((o) => o.id)]);\n  const byOrder = Map.groupBy(items, (i) => i.order_id);\n  for (const o of orders) o.items = byOrder.get(o.id) ?? [];\n  return orders;\n}\n`;
+const TRAILS = {
+  'Orders endpoint latency': ({ cwd, id, at, uuid, claude, w }) => {
+    const file = path.join(cwd, 'src', 'orders.ts');
+    const fh = path.join(claude, 'file-history', id);
+    w(path.join(fh, 'a1b2c3d4@v1'), ORDERS_V1);
+    w(path.join(fh, 'a1b2c3d4@v2'), ORDERS_V2);
+    w(file, ORDERS_NOW);
+    let n = 0;
+    const t = () => new Date(at + (n++) * 20000).toISOString();
+    const say = (text) => ({ type: 'assistant', sessionId: id, cwd, timestamp: t(), message: { role: 'assistant', model: 'claude-opus-5-5', content: [{ type: 'text', text }] } });
+    const call = (name, input, out, error = false) => {
+      const tid = uuid();
+      return [
+        { type: 'assistant', sessionId: id, cwd, timestamp: t(), message: { role: 'assistant', model: 'claude-opus-5-5', content: [{ type: 'tool_use', id: tid, name, input }] } },
+        { type: 'user', sessionId: id, cwd, timestamp: t(), toolUseResult: { stdout: out }, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: tid, is_error: error, content: out }] } },
+      ];
+    };
+    const snap = (v) => ({ type: 'file-history-snapshot', messageId: uuid(), snapshot: { trackedFileBackups: { [file]: { backupFileName: `a1b2c3d4@v${v}`, version: v, backupTime: t() } } } });
+    return [
+      say('The list endpoint pages with OFFSET today. I will keep pagination keyset-based on created_at instead of OFFSET, because OFFSET gets slower on deep pages.'),
+      snap(1), ...call('Edit', { file_path: file, old_string: 'LIMIT 50', new_string: 'AND created_at < $2 ...' }, 'The file src/orders.ts has been updated.'),
+      ...call('Bash', { command: 'npm test -- orders' }, 'Exit code 1\n  orders › latency budget: p95 612 ms > 250 ms\n  1 failing, 41 passing', true),
+      say('The N+1 on line items is still there. Batching the item lookups into one query with ANY($1).'),
+      snap(2), ...call('Edit', { file_path: file, old_string: 'for (const o of orders) {', new_string: 'const items = …' }, 'The file src/orders.ts has been updated.'),
+      ...call('Bash', { command: 'npm test -- orders' }, '  orders › latency budget: p95 138 ms ≤ 250 ms\n  42 passing (3.1s)'),
+      ...call('Bash', { command: 'npm run build' }, 'built in 4.2s'),
+      say('Added a covering index orders(tenant_id, created_at) INCLUDE (status, total) in migration 0042, replaced the per-order item queries with one batched query, and added a latency regression test with a 250 ms budget. p95 is about 140 ms on staging.'),
+    ];
+  },
+  'Webhook retry tests': ({ cwd, id, at, uuid }) => {
+    const tid = uuid();
+    return [
+      { type: 'assistant', sessionId: id, cwd, timestamp: new Date(at).toISOString(), message: { role: 'assistant', model: 'claude-opus-5-5', content: [{ type: 'text', text: 'The tests use a real Redis container, not a mock, so backoff timing is exercised against the real queue.' }, { type: 'tool_use', id: tid, name: 'Bash', input: { command: 'npm run test:int -- webhooks' } }] } },
+      { type: 'user', sessionId: id, cwd, timestamp: new Date(at + 30000).toISOString(), toolUseResult: { stdout: '' }, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: tid, is_error: true, content: 'Exit code 1\n  Error: connect ECONNREFUSED 127.0.0.1:6379\n  11 passing, 1 failing' }] } },
+    ];
+  },
+};
+
 export function makeDemo() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-demo-'));
   const home = path.join(root, 'home');
@@ -147,6 +191,7 @@ export function makeDemo() {
           ],
         } });
       }
+      if (TRAILS[title]) rows.push(...TRAILS[title]({ cwd, id, at: end - 10 * 60000, uuid, claude, w }));
       rows.push({ type: 'cost-state', sessionId: id, totalCostUSD: cost, totalLinesAdded: turns * 9, totalLinesRemoved: turns * 3 });
       const enc = cwd.replace(/[^A-Za-z0-9]/g, '-');
       const tfile = path.join(claude, 'projects', enc, `${id}.jsonl`);

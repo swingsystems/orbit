@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, type Handoff, type Job, type Session, type SessionDetail, type TEvent } from '../api';
 import { useOrbit } from '../ctx';
+import { OverlapNote } from './Project';
 import { activity } from '../activity';
 import { ago, duration, usd } from '../util';
 
@@ -108,6 +109,7 @@ export function Home() {
         </header>
 
         {data.sessions.length > 0 && <Welcome />}
+        <LiveOverlaps />
         {!data.sessions.length && <FirstRun />}
 
         {data.retention.days < 90 && <RetentionNote days={data.retention.days} file={data.retention.file} archived={!!data.archive?.enabled} />}
@@ -325,4 +327,13 @@ function FirstRun() {
       {!o.canTerm && <p className="faint">You can also run <code>claude</code> in any terminal. Orbit picks it up automatically.</p>}
     </section>
   );
+}
+
+/** Only overlaps that involve a running session: the case where you can still stop one undoing the other. */
+function LiveOverlaps() {
+  const o = useOrbit();
+  const [list, setList] = useState<import('../api').Overlap[]>([]);
+  const live = o.data.sessions.filter((s) => s.live).map((s) => s.key).join(',');
+  useEffect(() => { let alive = true; api.overlaps().then((r) => alive && setList(r.overlaps.filter((x) => x.live > 0))).catch(() => {}); return () => { alive = false; }; }, [live]);
+  return list.length ? <OverlapNote list={list} /> : null;
 }
