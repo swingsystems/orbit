@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, type Handoff, type HandoffState, type IndexData, type Project, type Session, type SummaryStatus, type TermInfo } from './api';
 import { SummariesPanel } from './components/Summaries';
-import { AccountChip } from './components/AccountChip';
-import { ArchivePanel } from './components/Archive';
 import { OrbitCtx, sameTab, type Orbit, type Page, type Tab } from './ctx';
 import { Board } from './views/Board';
 import { Home } from './views/Home';
@@ -11,15 +9,16 @@ import { Workspace } from './views/Workspace';
 import { Timeline } from './views/Timeline';
 import { Handoffs } from './views/Handoffs';
 import { Search } from './views/Search';
-import { Toolkit } from './views/Toolkit';
 import { Agents } from './views/Agents';
 import { Memory } from './views/Memory';
-import { MachinesPanel } from './components/Machines';
 import { Palette } from './components/Palette';
 import { avatarColor, guessHome, initials } from './util';
 import { UsageMeter } from './components/UsageMeter';
 import { ProjectsList } from './views/Projects';
 import { ProjectPage } from './views/Project';
+import { Settings, SECTIONS, type Section } from './views/Settings';
+import { Kept } from './views/Kept';
+import type { NotifyRules } from './ctx';
 
 const POLL_MS = 4000;
 
@@ -32,8 +31,6 @@ export default function App() {
   const [tabs, setTabs] = useState<Tab[]>([]);
   const [activeTab, setActiveTab] = useState<Tab | null>(null);
   const [palette, setPalette] = useState(false);
-  const [archPanel, setArchPanel] = useState(false);
-  const [machPanel, setMachPanel] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [treeFilter, setTreeFilter] = useState('');
   const [projectFocus, setProjectFocus] = useState<string | null>(null);
@@ -48,7 +45,10 @@ export default function App() {
   const theme = themePref === 'system' ? (sysDark ? 'dark' : 'light') : themePref;
   const [boardStyle, setBoardStyle] = useState<'home' | 'classic'>(() => (ls('orbit.board') === 'classic' ? 'classic' : 'home'));
   const pickBoard = (b: 'home' | 'classic') => { setBoardStyle(b); lsSet('orbit.board', b); };
-  const [menu, setMenu] = useState(false);
+  const [settingsSection, setSettingsSection] = useState<Section>(() => (SECTIONS.some(([id]) => id === ls('orbit.settings')) ? ls('orbit.settings') as Section : 'appearance'));
+  const openSettings = useCallback((sec?: Section) => { if (sec) { setSettingsSection(sec); lsSet('orbit.settings', sec); } setPage('settings'); }, []);
+  const [rules, setRules] = useState<NotifyRules>(() => { try { return { waiting: true, finished: false, ...JSON.parse(ls('orbit.notifyRules') ?? '{}') }; } catch { return { waiting: true, finished: false }; } });
+  const setRule = (k: keyof NotifyRules, v: boolean) => setRules((r) => { const n = { ...r, [k]: v }; lsSet('orbit.notifyRules', JSON.stringify(n)); return n; });
   const [projView, setProjView] = useState<{ mode: 'list' | 'project' | 'work'; cwd: string | null }>({ mode: 'list', cwd: null });
   const [bgWaiting, setBgWaiting] = useState(0);
   useEffect(() => {
@@ -74,7 +74,10 @@ export default function App() {
 
   useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
   useEffect(() => { lsSet('orbit.themePref', themePref); }, [themePref]);
-  useEffect(() => { lsSet('orbit.page', page); if (LIBRARY.includes(page)) lastLib.current = page; }, [page]);
+  useEffect(() => {
+    if (page === 'toolkit') { openSettings('tools'); return; } // 0.5's Toolkit page lives in Settings › Tools now
+    lsSet('orbit.page', page); if (LIBRARY.includes(page)) lastLib.current = page;
+  }, [page, openSettings]);
 
   const flash = useCallback((m: string) => { setToast(m); window.setTimeout(() => setToast(null), 3000); }, []);
 
@@ -97,9 +100,15 @@ export default function App() {
     if (!data) return;
     const next: Record<string, string> = {};
     for (const s of data.sessions) {
-      if (!s.live) continue;
+      const was = prevStatus.current[s.key];
+      if (!s.live) {
+        if (notify && rules.finished && was) {
+          try { const n = new Notification('An agent finished', { body: `${s.displayTitle.slice(0, 80)}\n${s.cwd ?? ''}`, tag: `fin:${s.key}` }); n.onclick = () => { window.focus(); openSessionRef.current?.(s); }; } catch {}
+        }
+        continue;
+      }
       next[s.key] = s.live.status;
-      if (notify && prevStatus.current[s.key] === 'busy' && s.live.status !== 'busy') {
+      if (notify && rules.waiting && was === 'busy' && s.live.status !== 'busy') {
         try {
           const n = new Notification('Claude is waiting for you', { body: `${s.displayTitle.slice(0, 80)}\n${s.cwd ?? ''}`, tag: s.key });
           n.onclick = () => { window.focus(); openSessionRef.current?.(s); };
@@ -109,7 +118,7 @@ export default function App() {
     prevStatus.current = next;
     const waiting = data.sessions.filter((s) => s.live && s.live.status !== 'busy').length;
     document.title = waiting ? `(${waiting}) Orbit` : 'Orbit';
-  }, [data, notify]);
+  }, [data, notify, rules]);
 
   const focusTab = useCallback((t: Tab) => {
     setTabs((x) => (x.some((y) => sameTab(y, t)) ? x : [...x, t]));
@@ -173,8 +182,9 @@ export default function App() {
       if (e.key === '/' && !e.metaKey && !e.ctrlKey) { e.preventDefault(); setPage('search'); return; }
       if (e.key.toLowerCase() === 'g') { gPressed.current = Date.now(); return; }
       if (Date.now() - gPressed.current < 900) {
-        const m: Record<string, Page> = { b: 'board', w: 'workspace', t: 'timeline', s: 'search', h: 'handoffs', a: 'agents', m: 'memory', k: 'toolkit' };
-        const pg = m[e.key.toLowerCase()];
+        const k = e.key.toLowerCase();
+        const m: Record<string, Page> = { n: 'board', b: 'board', p: 'workspace', w: 'workspace', t: 'timeline', s: 'search', a: 'agents', m: 'memory', k: 'toolkit', ',': 'settings' };
+        const pg = k === 'h' ? lastLib.current : m[k];
         if (pg) { setPage(pg); gPressed.current = 0; }
       }
     };
@@ -214,8 +224,8 @@ export default function App() {
       if (summaries?.enabled) go(); else setSumPanel({ then: go });
     },
     openSummaries: () => setSumPanel({}),
-    openArchive: () => setArchPanel(true),
-    openMachines: () => setMachPanel(true),
+    openArchive: () => openSettings('storage'),
+    openMachines: () => openSettings('computers'),
     attachJob: (id, title) => openTerm({ mode: 'attach', id, prompt: title }),
     openTermHere: async (body, sessionKey) => {
       try {
@@ -236,6 +246,8 @@ export default function App() {
         await load();
       } catch (e) { flash((e as Error).message); }
     },
+    settingsSection, openSettings,
+    prefs: { themePref, setThemePref, boardStyle, pickBoard, notify, toggleNotify, rules, setRule },
     handoffsFor: (cwd) => (cwd && handoffs ? handoffs.items.filter((h) => h.kind === 'handoff' && h.project === cwd) : []),
   };
 
@@ -269,29 +281,10 @@ export default function App() {
           <PinnedProjects onOpen={(cwd) => openProject(cwd)} projects={data.projects} />
           <div className="side-foot">
             <UsageMeter />
-            <div className="gear">
-              <button className={`side-settings ${sumBusy ? 'busy' : ''}`} onClick={() => setMenu((v) => !v)} aria-haspopup="menu" aria-expanded={menu}>
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" /></svg>
-                Settings{sumBusy && <i className="sumbtn-n">{summaries!.pending.length}</i>}
-              </button>
-              {menu && (
-                <>
-                  <div className="gear-veil" onClick={() => setMenu(false)} />
-                  <div className="gear-menu up" role="menu" onClick={() => setMenu(false)}>
-                    {data.account && <div className="gear-acct"><AccountChip a={data.account} /></div>}
-                    <div className="gear-theme" role="group" aria-label="Appearance" onClick={(e) => e.stopPropagation()}>
-                      {(['system', 'light', 'dark'] as const).map((t) => <button key={t} className={themePref === t ? 'on' : ''} aria-pressed={themePref === t} onClick={() => setThemePref(t)}>{t === 'system' ? 'System' : t === 'light' ? 'Light' : 'Dark'}</button>)}
-                    </div>
-                    <button role="menuitem" onClick={() => setSumPanel({})}>AI summaries{sumBusy ? ` · ${summaries!.batch.done} of ${summaries!.batch.total}` : ''}</button>
-                    <button role="menuitem" onClick={toggleNotify}>{notify ? 'Turn off notifications' : 'Notify me when an agent is waiting'}</button>
-                    <hr />
-                    <button role="menuitem" onClick={() => setArchPanel(true)}>Archive and restore</button>
-                    <button role="menuitem" onClick={() => setMachPanel(true)}>Other computers</button>
-                    <button role="menuitem" onClick={() => { setPage('board'); pickBoard(boardStyle === 'home' ? 'classic' : 'home'); }}>{boardStyle === 'home' ? 'Use the classic board' : 'Use the new Now page'}</button>
-                  </div>
-                </>
-              )}
-            </div>
+            <button className={`side-settings ${page === 'settings' ? 'on' : ''} ${sumBusy ? 'busy' : ''}`} aria-current={page === 'settings' ? 'page' : undefined} onClick={() => openSettings()}>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" /></svg>
+              Settings{sumBusy && <i className="sumbtn-n" title="Summaries in progress">{summaries!.pending.length}</i>}
+            </button>
           </div>
         </aside>
 
@@ -303,7 +296,7 @@ export default function App() {
                 {crumbProject && <><span aria-hidden>›</span><button className={projView.mode === 'project' ? 'here' : ''} onClick={() => openProject(crumbProject.cwd)}>{crumbProject.name}</button></>}
                 {projView.mode === 'work' && <><span aria-hidden>›</span><span className="here">{activeTab?.type === 'term' ? 'Terminal' : 'Session'}</span></>}
               </nav>
-            ) : <h1 className="mainbar-t">{page === 'board' ? 'Now' : 'History'}</h1>}
+            ) : <h1 className="mainbar-t">{page === 'board' ? 'Now' : page === 'settings' ? 'Settings' : 'History'}</h1>}
             <span className="grow" />
             {data.demo && <span className="demochip" title="Orbit is showing generated sample data, not your sessions">Demo data</span>}
             <span className={`livechip ${live.length ? 'on' : ''}`} title="Agents running now">
@@ -314,17 +307,18 @@ export default function App() {
           {page === 'board' && (boardStyle === 'home' ? <Home /> : <Board onNew={() => pickBoard('home')} />)}
           {LIBRARY.includes(page) && (
             <div className="lib">
-              <LibraryNav page={page} onArchive={() => setArchPanel(true)} />
+              <LibraryNav page={page} />
               <div className="lib-body">
                 {page === 'timeline' && <Timeline />}
+                {page === 'kept' && <Kept />}
                 {page === 'search' && <Search />}
                 {page === 'handoffs' && <Handoffs />}
                 {page === 'agents' && <Agents />}
                 {page === 'memory' && <Memory />}
-                {page === 'toolkit' && <Toolkit />}
               </div>
             </div>
           )}
+          {page === 'settings' && <Settings />}
           {/* Workspace stays mounted so terminals keep their screen while you look elsewhere. */}
           {page === 'workspace' && projView.mode === 'list' && <ProjectsList />}
           {page === 'workspace' && projView.mode === 'project' && projView.cwd && <ProjectPage cwd={projView.cwd} />}
@@ -336,11 +330,9 @@ export default function App() {
           handoffs={handoffs?.items ?? []} onHandoff={(h) => ctx.openHandoff(h)}
           onSession={(s) => openSession(s)} onProject={openProject}
           onFullText={(q) => { setSearchQuery(q); setPage('search'); }}
-          onAction={(a) => (a === 'shell' ? ctx.shellHere(null) : a === 'archive' ? setArchPanel(true) : a === 'machines' ? setMachPanel(true) : setPage(a))}
+          onAction={(a) => (a === 'shell' ? ctx.shellHere(null) : a === 'archive' ? openSettings('storage') : a === 'machines' ? openSettings('computers') : a === 'privacy' ? openSettings('privacy') : a === 'toolkit' ? openSettings('tools') : setPage(a))}
           onSeeAll={(q) => { setTreeFilter(q); setPage('workspace'); }} />
 
-        {archPanel && <ArchivePanel onClose={() => setArchPanel(false)} />}
-        {machPanel && <MachinesPanel onClose={() => setMachPanel(false)} />}
         {sumPanel && <SummariesPanel onClose={() => setSumPanel(null)} then={sumPanel.then} />}
         {toast && <div className="toast" role="status">{toast}</div>}
       </div>

@@ -28,10 +28,12 @@ import { withProvider, capabilitiesOf } from './providers.js';
 import { Workbook } from './store.js';
 import { usageReport } from './usage.js';
 import { continuation, projectOutputs } from './continuation.js';
+import { Exclusions } from './privacy.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const webDir = path.join(here, '..', 'dist', 'web');
 const REFRESH_MS = 4000;
+const VERSION = (() => { try { return JSON.parse(fs.readFileSync(path.join(here, '..', 'package.json'), 'utf8')).version; } catch { return null; } })();
 const ARCHIVE_MS = 10 * 60 * 1000;
 
 export async function startServer({ port = 4777, openBrowser = true } = {}) {
@@ -50,6 +52,10 @@ export async function startServer({ port = 4777, openBrowser = true } = {}) {
   const summaries = new Summarizer(indexer);
   const search = new SearchIndex(indexer, handoffs, summaries);
   summaries.onChange = () => { search.builtAt = 0; };
+  // Privacy: excluded projects never reach search results, summaries or continuation briefs.
+  const exclusions = new Exclusions(workbook);
+  summaries.isExcluded = (cwd) => exclusions.has(cwd);
+  search.isExcluded = () => exclusions.matcher();
   archive.onChange = () => { indexer.refresh().then(() => { search.builtAt = 0; }).catch(() => {}); };
   search.refresh();
 
@@ -95,6 +101,7 @@ export async function startServer({ port = 4777, openBrowser = true } = {}) {
     archive: archive.status(),
     account: claudeDirs()[0] ? readAccount(claudeDirs()[0]) : null,
     home: process.env.ORBIT_DISPLAY_HOME || os.homedir(),
+    version: VERSION,
   }));
 
   app.get('/api/session', async (req, reply) => {
@@ -152,6 +159,7 @@ export async function startServer({ port = 4777, openBrowser = true } = {}) {
     const project = indexer.state.projects.find((p) => p.cwd === cwd);
     if (!cwd || !project) return reply.code(404).send({ error: 'Project not found' });
     const full = indexer.all().filter((x) => x.cwd === cwd);
+    const excluded = exclusions.has(cwd);
     const light = indexer.state.sessions.filter((x) => x.cwd === cwd);
     const sums = {};
     for (const x of full) { const sm = summaries.get(x); if (sm) sums[x.key] = sm; }
@@ -163,8 +171,36 @@ export async function startServer({ port = 4777, openBrowser = true } = {}) {
       memory: group ? { instructions: group.instructions, notes: group.notes, index: group.index } : null,
       usage: { week: u.week.tokens, fiveHour: u.fiveHour.tokens, byModel: u.week.byModel, cacheReads: u.week.cacheReads },
       outputs: projectOutputs(full, cwd).slice(0, 300),
-      continuation: continuation({ project, sessions: full.map(withProvider), summaries: sums, notes }),
+      excluded,
+      continuation: continuation({ project, sessions: full.map(withProvider), summaries: sums, notes, excluded }),
     };
+  });
+
+  // Privacy: which projects are kept out of search, summaries and briefs.
+  app.get('/api/v2/privacy', async () => ({ exclusions: exclusions.list() }));
+  app.post('/api/v2/privacy', async (req, reply) => {
+    const b = req.body || {};
+    const cwd = String(b.cwd || '');
+    if (b.excluded && !indexer.state.projects.some((p) => p.cwd === cwd)) return reply.code(400).send({ error: 'Pick one of your projects' });
+    try { exclusions.set(cwd, !!b.excluded); } catch (e) { return reply.code(400).send({ error: e.message }); }
+    search.builtAt = 0;
+    return { exclusions: exclusions.list() };
+  });
+  // Delete Orbit's own copies of sessions (never Claude Code's files). The UI confirms first; so does the API.
+  app.post('/api/v2/archive/forget', async (req, reply) => {
+    const b = req.body || {};
+    if (b.confirm !== true) return reply.code(400).send({ error: 'Confirm before deleting Orbit\'s copies' });
+    const pick = Array.isArray(b.keys) ? b.keys.map((k) => indexer.get(String(k))).filter(Boolean)
+      : b.project ? indexer.all().filter((s) => s.cwd === String(b.project)) : [];
+    const mine = pick.filter((s) => s.archive && !s.machine);
+    if (!mine.length) return reply.code(404).send({ error: 'Orbit has no copies of these sessions' });
+    const byDir = new Map();
+    for (const s of mine) { const d = s.configDir || claudeDirs()[0]; if (!byDir.has(d)) byDir.set(d, []); byDir.get(d).push(s.id); }
+    const out = { sessions: 0, files: 0, bytes: 0 };
+    for (const [d, ids] of byDir) { const r = archive.forget(ids, d); out.sessions += r.sessions; out.files += r.files; out.bytes += r.bytes; }
+    await indexer.refresh();
+    search.builtAt = 0;
+    return out;
   });
 
   // ---- 2.0 read-only additions ---------------------------------------------------------
@@ -394,7 +430,8 @@ export async function startServer({ port = 4777, openBrowser = true } = {}) {
         return terms.create({ mode: 'claude', cwd: j.cwd, args: ['attach', j.id], title: `bg · ${(j.name || j.id).slice(0, 24)}` });
       }
       if (mode === 'new' || mode === 'shell') {
-        if (cwd && !knownFolder(indexer, cwd)) return reply.code(400).send({ error: 'Unknown folder' });
+        // A folder Claude Code has used, or (first run, nothing used yet) any existing folder inside your home folder.
+        if (cwd && !knownFolder(indexer, cwd) && !folderInHome(cwd)) return reply.code(400).send({ error: 'Pick a folder inside your home folder' });
         return terms.create({ mode, cwd, prompt: typeof prompt === 'string' ? prompt.slice(0, 8000) : undefined,
           title: `${mode === 'shell' ? 'shell' : 'claude'} · ${cwd ? path.basename(cwd) : '~'}` });
       }
@@ -514,6 +551,15 @@ function rememberCloud(item) {
 
 function knownFolder(indexer, p) {
   return indexer.state.projects.some((x) => x.cwd === p) || indexer.state.sessions.some((s) => s.desktop?.outputsDir === p);
+}
+
+function folderInHome(p) {
+  if (typeof p !== 'string' || !path.isAbsolute(p)) return false;
+  try {
+    const real = fs.realpathSync(p);
+    const home = fs.realpathSync(os.homedir());
+    return fs.statSync(real).isDirectory() && (real === home || real.startsWith(home + path.sep));
+  } catch { return false; }
 }
 
 function shortTitle(s) {

@@ -76,6 +76,7 @@ export interface IndexData {
   headlines?: Record<string, string>;
   account?: Account | null;
   home?: string;
+  version?: string | null;
   archive?: ArchiveStatus;
   machines?: Machine[];
 }
@@ -116,7 +117,8 @@ export interface ProjectDetail {
   memory: { instructions: MemFile[]; notes: MemFile[]; index: MemFile | null } | null;
   usage: { week: number; fiveHour: number; cacheReads: number; byModel: { model: string; tokens: number; share: number }[] };
   outputs: { path: string; rel: string; name: string; inside: boolean; lastAt: number; sessions: string[] }[];
-  continuation: { recommended: ContinueOption['id']; why: string; options: ContinueOption[]; brief: string };
+  continuation: { recommended: ContinueOption['id']; why: string; options: ContinueOption[]; brief: string; excluded?: boolean };
+  excluded?: boolean;
 }
 export interface Thresholds { fiveHour: number | null; week: number | null }
 export interface UsageReport {
@@ -193,5 +195,8 @@ export const api = {
   addMachine: (b: { name: string; host: string; command: string }) => req<Machine[]>('POST', '/api/machines', b),
   refreshMachine: (name: string) => req<Machine[]>('POST', `/api/machines/${encodeURIComponent(name)}/refresh`, {}),
   removeMachine: (name: string) => req<Machine[]>('DELETE', `/api/machines/${encodeURIComponent(name)}`),
+  privacy: () => req<{ exclusions: { cwd: string; at: number }[] }>('GET', '/api/v2/privacy'),
+  setPrivacy: (cwd: string, excluded: boolean) => req<{ exclusions: { cwd: string; at: number }[] }>('POST', '/api/v2/privacy', { cwd, excluded }),
+  forgetArchive: (b: { keys: string[] } | { project: string }) => req<{ sessions: number; files: number; bytes: number }>('POST', '/api/v2/archive/forget', { ...b, confirm: true }),
   setRetention: (days: number) => req<IndexData['retention'] & { backup: string }>('POST', '/api/retention', { days }),
 };

@@ -95,6 +95,7 @@ export class Summarizer {
     this.errors = {};
     this.batch = { total: 0, done: 0, failed: 0, costUSD: 0 };
     this.onChange = () => {};
+    this.isExcluded = () => false; // privacy: excluded projects get no summaries
   }
 
   settings() {
@@ -113,6 +114,7 @@ export class Summarizer {
 
   /** Summary for a session, with `stale` when the session changed since. */
   get(s) {
+    if (this.isExcluded(s.cwd)) return null;
     const it = this.items[s.key];
     if (!it) return null;
     return { ...it, stale: it.sig !== signature(s) };
@@ -121,13 +123,16 @@ export class Summarizer {
   /** Light map for list views: key → headline (+stale). */
   headlines() {
     const out = {};
-    for (const [k, v] of Object.entries(this.items)) out[k] = v.headline || v.summary.slice(0, 100);
+    for (const [k, v] of Object.entries(this.items)) {
+      if (this.isExcluded(this.indexer.get(k)?.cwd)) continue;
+      out[k] = v.headline || v.summary.slice(0, 100);
+    }
     return out;
   }
 
   /** Sessions worth summarizing that have no summary yet (or a stale one), newest first, with a size estimate. */
   candidates() {
-    const list = [...this.indexer.byKey.values()].filter((s) => !s.live && (s.transcript || s.promptLog?.length > 1))
+    const list = [...this.indexer.byKey.values()].filter((s) => !s.live && (s.transcript || s.promptLog?.length > 1) && !this.isExcluded(s.cwd))
       .filter((s) => { const it = this.items[s.key]; return !it || it.sig !== signature(s); })
       .sort((a, b) => b.lastActiveAt - a.lastActiveAt);
     let chars = 0;
@@ -149,7 +154,8 @@ export class Summarizer {
     let added = 0;
     if (!this.active.size && !this.queue.length) this.batch = { total: 0, done: 0, failed: 0, costUSD: 0 };
     for (const k of keys) {
-      if (!this.indexer.get(k) || this.queue.includes(k) || this.active.has(k)) continue;
+      const s = this.indexer.get(k);
+      if (!s || this.isExcluded(s.cwd) || this.queue.includes(k) || this.active.has(k)) continue;
       this.queue.push(k); added++;
       delete this.errors[k];
     }
@@ -174,6 +180,7 @@ export class Summarizer {
   async run(key) {
     const s = this.indexer.get(key);
     if (!s) throw new Error('Session not found');
+    if (this.isExcluded(s.cwd)) throw new Error('This project is excluded from summaries');
     const entries = s.transcript ? await loadSearchText(s.transcript)
       : (s.promptLog || []).map((p) => ({ kind: 'prompt', ts: p.ts, text: p.text }));
     if (!entries.length) throw new Error('Nothing to summarize');

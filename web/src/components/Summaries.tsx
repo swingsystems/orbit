@@ -1,3 +1,4 @@
+import { PanelShell } from './PanelShell';
 import { useEffect, useRef, useState } from 'react';
 import { api, type SessionDetail, type Summary, type SumModel } from '../api';
 import { useOrbit } from '../ctx';
@@ -95,14 +96,14 @@ function List({ title, items, tone }: { title: string; items: string[]; tone?: '
  * One dialog for everything about summaries: the consent to turn them on, the model,
  * and summarizing every session that doesn't have one yet.
  */
-export function SummariesPanel({ onClose, then }: { onClose: () => void; then?: () => void }) {
+export function SummariesPanel({ onClose, then, inline }: { onClose: () => void; then?: () => void; inline?: boolean }) {
   const o = useOrbit();
   const st = o.summaries;
   const [model, setModel] = useState<SumModel>(st?.model ?? 'haiku');
   const [busy, setBusy] = useState(false);
   useEffect(() => { o.refreshSummaries(true); }, []);
   useEffect(() => {
-    const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    const k = (e: KeyboardEvent) => !inline && e.key === 'Escape' && onClose();
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
   }, [onClose]);
@@ -123,12 +124,11 @@ export function SummariesPanel({ onClose, then }: { onClose: () => void; then?: 
   const inFlight = st.pending.length > 0;
 
   return (
-    <div className="modal-veil" onMouseDown={onClose}>
-      <div className="modal" role="dialog" aria-label="Session summaries" onMouseDown={(e) => e.stopPropagation()}>
+    <PanelShell inline={inline} onClose={onClose} label="Session summaries">
         <header className="modal-head">
           <Sparkle size={18} />
           <h2>Session summaries</h2>
-          <button className="iconbtn" onClick={onClose} aria-label="Close">✕</button>
+          {!inline && <button className="iconbtn" onClick={onClose} aria-label="Close">✕</button>}
         </header>
 
         {!st.available && <p className="error">The <code>claude</code> command was not found on this computer, so Orbit can't write summaries.</p>}
@@ -175,8 +175,7 @@ export function SummariesPanel({ onClose, then }: { onClose: () => void; then?: 
             <p className="small faint">Live sessions are skipped until they end. Summaries of sessions that continued are marked “Outdated” and included above.</p>
           </>
         )}
-      </div>
-    </div>
+    </PanelShell>
   );
 }
 

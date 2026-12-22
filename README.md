@@ -4,7 +4,7 @@
 
 > Orbit is an independent open-source project. It is **not made by or affiliated with Anthropic**. "Claude" and "Claude Code" are trademarks of Anthropic, PBC.
 
-![Orbit board: live sessions, sessions to resume, latest handoffs and projects](docs/screenshots/board.jpg)
+![Orbit's Now page: what needs you, what is working, and where to continue](docs/screenshots/now.jpg)
 
 ```bash
 npx orbit-cc            # your sessions
@@ -12,8 +12,6 @@ npx orbit-cc --demo     # try it on sample data first
 ```
 
 Requires Node 22+. Works on macOS, Windows and Linux. Nothing leaves your computer unless you turn on AI summaries.
-
-![Orbit in 50 seconds: board, workspace, handoff note, archive, timeline, search, agents, memory, toolkit and the command palette](docs/demo.gif)
 
 ---
 
@@ -28,92 +26,58 @@ Claude Code saves everything locally, but scattered: transcripts per folder, a p
 
 Orbit answers them on one screen.
 
-## Features
+## Four places
 
-### Board
-Live sessions (an amber ring orbits the ones working; teal means waiting for you), the sessions you can still resume, your latest handoff notes, and every project with 30 days of activity, cost and origin.
+Orbit has four places. Everything 0.5 did is still there, under plainer names.
 
-### Workspace
-A project tree on the left, tabs in the middle — full conversations with search and tool calls, or **real terminals** — and details on the right: cost, tokens, model, branch, lines changed, files edited, and copy-paste resume commands.
+### Now
+What needs you, what is working, and what to pick up next. Agents waiting for an answer come first, with Claude's question; background agents parked for more than a week fold into "Waiting a long time". "While you were away" lists what finished since you last looked. When nothing needs you, the page is a box: describe the work, pick a project, press Start. The sidebar shows your token use for the last 5 hours and the week (what you used, never a guess at what is left).
 
-Built for hundreds of sessions: switch the tree between **Folders** and **Recent** (Today, Yesterday, Previous 7 days…), pin the folders you use most, and folders idle for 30+ days fold into one row. Long folders load 20 sessions at a time and keep their name pinned while you scroll.
+### Projects
+Every folder Claude Code has worked in, with what it is doing now or last achieved. Each project has a page:
 
-![Workspace: project tree, conversation, session details](docs/screenshots/workspace.jpg)
+- **Overview:** where it stands (from the latest AI summary, labelled as reported, with its source), what is still open, recent conversations, notes.
+- **Conversations, Outputs** (files Claude edited, by session), **Knowledge** (CLAUDE.md, memory, notes and plans), **Decisions**, **More** (tools, usage, folder).
+- **Continue:** Orbit recommends how to carry on, with its reasons: answer the running session, resume the last one, continue from your note, or start fresh with a summary. The summary is shown in full and editable; exactly that text is sent.
 
-- **Resume** any session that still has a transcript, in the right folder, in one click.
-- **New session here**, **Shell here**, or **New session with this context** (starts Claude with a summary of the old session).
-- **Handoff note**: turn any session into a markdown handoff (summary, done, decided, still open, files changed, recent prompts, Claude's last reply). Copy it, download it, or save it into the project; it shows up in Handoffs right away.
-- Terminals keep running while you look at other pages, and survive page reloads.
+A session opens in the workbench: the conversation, a **Changes** tab with the earlier file versions Claude Code saved, and the built-in terminal.
 
-![Handoff note: a session written up with done, decided, still open and files changed](docs/screenshots/handoff-note.jpg)
+![A project page: where it stands, what is open, recent conversations](docs/screenshots/project.jpg)
 
-### Timeline
-One lane per project. A thin line shows each session's span; beads mark the hours you were actually active.
+![Continue: a recommendation with reasons, and the exact text a new session receives](docs/screenshots/continue.jpg)
 
-![Timeline: one lane per project, beads for active hours](docs/screenshots/timeline.jpg)
+### History
+- **Find:** every prompt, reply, note and plan, filtered by kind, folder and date; results open at the matching message.
+- **Timeline:** one lane per project.
+- **Kept by Orbit:** conversations Claude Code deleted after its cleanup period. Read them, put them back so `claude --resume` works, or delete Orbit's copy.
+- **Notes and plans, Background and cloud** agents, **What Claude knows** (memory and CLAUDE.md).
 
-### Search
-Full-text search across every prompt you wrote, every Claude reply, session titles, handoff notes and plans — including old sessions whose transcripts were cleaned up (their prompts survive in your history). Filter by kind, folder and date; `"exact phrase"` and `-exclude` work. Pick a result and the session opens filtered to the matches, highlighted. Press `/` from anywhere, or hand a ⌘K query over with one keystroke.
+![Find: results across sessions, notes and plans](docs/screenshots/history.jpg)
 
-![Search: results grouped by session, with highlighted snippets](docs/screenshots/search.jpg)
+### Settings
+Appearance, notifications (waiting for you, finished), AI summaries, storage (how long Claude Code keeps conversations, Orbit's archive), privacy, other computers over ssh, tools (MCP servers, plugins, skills, hooks, connectors), keyboard, about.
 
-Tool output is left out on purpose: it is most of the bytes and almost none of the meaning. Search runs in memory with no database to install; on a heavy user's machine (300+ sessions) it indexes in about a second and answers in a few milliseconds.
+**Privacy:** mark a project private and it is left out of search results, AI summaries and the text Orbit writes to start a new session. You can also delete Orbit's copies of a project's conversations; Claude Code's own files are never touched.
 
-### Summaries
-Optional. Claude reads a session and writes what it was about, what got done, what was decided and what's still open. It sits at the top of the session, its headline shows on session cards, and it is searchable. Summarize one session, or every session that lacks one, from the ✦ button.
+![Settings › Privacy](docs/screenshots/settings.jpg)
 
-![A session with its summary: done, decided, left open](docs/screenshots/summary.jpg)
-
-Summaries are **off until you turn them on**, because the session's prompts and Claude's replies (no tool output, at most ~15k tokens) go to Anthropic. They run through your own `claude` command with your login and plan, with Haiku by default (Sonnet optional), no tools, no MCP servers, no hooks and no saved session. A typical session costs well under a cent with Haiku. Summaries are stored in `~/.orbit/summaries.json` and marked *Outdated* when the session continues.
-
-### Handoffs
-Finds your handoff notes (`session_handoff.md`, `HANDOFF.md`, `SESSION-HANDOFF-2026-10-01.md`, `session notes.txt` …) and Claude plans, links each one to its project and the session that wrote it, and warns you when newer sessions may have made it stale. **Continue from this handoff** starts Claude in the right folder, reading the note.
-
-![Handoffs: notes grouped by project with freshness badges](docs/screenshots/handoffs.jpg)
-
-### Toolkit
-Everything Claude Code can use on this computer, in one place: **claude.ai connectors** (Gmail, Drive, Notion…), **MCP servers** (yours, per folder, and from plugins), **plugins**, **skills** (yours, synced from claude.ai, from plugins, per folder) and **hooks**. Connections show live status — *Connected*, *Needs sign-in*, *Failed* — from your own `claude mcp list`. Each folder's view lists what that folder adds on top. Read-only: change things in Claude Code with `/plugin`, `/mcp` and `/hooks`.
-
-![Toolkit: connectors, MCP servers, plugins, skills and hooks with live status](docs/screenshots/toolkit.jpg)
-
-Only names, descriptions, a server's host or program name reach the page — never env values, headers, tokens or full commands.
-
-### Agents
-**Background sessions** (`claude --bg`): what each one is doing, which ones need you and why, a timeline of what they did, and their recent output. Start a new one in any folder; **Attach**, **Stop** or **Delete** in one click. Live state comes from your own `claude agents`.
-
-![Agents: background sessions with what they need from you, and cloud sessions](docs/screenshots/agents.jpg)
-
-**Cloud sessions** (claude.ai/code): start one with a task description, attach to one by link or id to watch and steer it, or **Teleport** it to this computer and continue locally. Claude Code keeps no local list of cloud sessions, so Orbit remembers the ones you open from it and links to claude.ai/code for the rest.
-
-### Memory
-What Claude remembers between sessions, per folder: auto-memory notes (with their type: about you, how to work, project, reference), the `MEMORY.md` index, and the `CLAUDE.md` instruction files it loads (global and per project). Read-only; filter, read, copy a path, or open the folder.
-
-![Memory: CLAUDE.md and saved memories per folder, tagged by type](docs/screenshots/memory.jpg)
-
-### Machines
-Sessions from your other computers (a dev server, a second laptop) appear next to yours, tagged with the machine name. Orbit reads them over your own `ssh` by running `orbit export` there: install Orbit on that machine, make sure `ssh <host>` works with a key, then add it on the Board. **Resume** opens `ssh -t host` straight into `claude --resume` in the right folder. No server or open port on the other machine.
+### Everywhere
+- **⌘K:** jump to any project, session, note or setting. One more ↵ searches inside every conversation.
+- **Keyboard:** `G N` Now, `G P` Projects, `G H` History, `G T` Timeline, `G ,` Settings, `/` Find.
+- **Light and dark,** following your computer unless you pick one.
+- **The classic 0.5 board** stays available in Settings › Appearance until 1.0 is final.
 
 ### Archive
-Claude Code deletes transcripts after 30 days by default. Orbit keeps a compressed copy of every transcript, with its subagent and tool-result files, in `~/.orbit/archive` (Brotli, typically 3–5× smaller). Sessions Claude Code deleted stay readable and searchable in Orbit, marked *deleted by Claude Code, kept here*.
-
-![A session Claude Code deleted, still readable from Orbit's archive, with Restore and resume](docs/screenshots/archive.jpg)
+Claude Code deletes transcripts after `cleanupPeriodDays` (30 by default). Orbit keeps a Brotli-compressed copy of each one in `~/.orbit/archive`.
 
 **Restoring** puts the original files back where Claude Code looks, so `claude --resume` works again:
 
 - **Resume** any session, deleted or not. Orbit restores it first.
-- **Restore to Claude Code** in a session, or **Restore all** in the archive panel (Board → Archive → Manage).
+- **Put back in Claude Code** in History › Kept by Orbit, or **Restore all** in Settings › Storage.
 - From a terminal: `orbit restore <session-id>` or `orbit restore --all`.
 - On a new computer: copy `~/.orbit/archive` over, then run `orbit restore --all`.
 
-A restore never overwrites a file Claude Code already has. Backups run every 10 minutes while Orbit is open (or `orbit archive` any time), skip sessions you're actively typing in for a few minutes, and stay under a size limit you pick (default 2 GB; oldest sessions go first). Nothing leaves your computer.
-
-### Everywhere
-- **⌘K** — jump to any session, folder, handoff or page. Live sessions first, matches highlighted. One more ↵ searches inside every conversation.
-- **ⓘ** on every session — hover for a quick card, click for everything.
-- **Notifications** when a session starts waiting for you (while Orbit is open).
-- **Your account** — who Claude Code is signed in as, your plan, and an estimate of the next billing date.
-- **Retention warning** — Claude Code deletes transcripts after 30 days by default. Orbit tells you and can raise it to a year (with a backup of your settings).
-- Dark and light themes, keyboard shortcuts (`/` search, `G B` board, `G W` workspace, `G T` timeline, `G S` search, `G H` handoffs, `G A` agents, `G M` memory, `G K` toolkit).
+A restore never overwrites a file Claude Code already has. Backups run every 10 minutes while Orbit is open (or `orbit archive` any time) and stay under a size limit you pick (default 2 GB; oldest sessions go first). Nothing leaves your computer.
 
 ## Install
 
@@ -156,9 +120,9 @@ Orbit opens your browser with a one-time sign-in link. Run `orbit` again any tim
 
 `CLAUDE_CONFIG_DIR` is respected; add more config dirs with `ORBIT_EXTRA_CLAUDE_DIRS` (path-list).
 
-Orbit is **read-only** over Claude's files, with two exceptions you trigger yourself: the retention setting, and restoring a deleted transcript from the archive (never overwriting an existing file). Starting, stopping or deleting background and cloud sessions goes through your own `claude` command. Its own state lives in `~/.orbit/`.
+Orbit is **read-only** over Claude's files, with two exceptions you trigger yourself: the retention setting, and restoring a deleted transcript from the archive (never overwriting an existing file). Deleting Orbit's copies removes files only under `~/.orbit/archive`. Starting, stopping or deleting background and cloud sessions goes through your own `claude` command. Its own state lives in `~/.orbit/`.
 
-> Claude Code's files are not a public API and can change in any release. If you run a newer Claude Code than Orbit was tested with, Orbit tells you on the Board instead of showing wrong data.
+> Claude Code's files are not a public API and can change in any release. If you run a newer Claude Code than Orbit was tested with, Orbit tells you instead of showing wrong data.
 
 ## Security
 
@@ -185,6 +149,9 @@ npm run demo
 - [x] Background sessions, cloud sessions and memory
 - [x] Other computers over ssh
 - [x] Session → handoff note
+- [x] 2.0: Now, Projects, History, Settings; continue with context; usage windows; private projects
+- [ ] Decisions with sources, evidence labels, file version compare
+- [ ] Other agents (Codex) and imports
 
 ## License
 

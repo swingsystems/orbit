@@ -128,7 +128,84 @@ try {
   check(sent && sent.mode === 'new' && sent.prompt === edited, 'the new session receives exactly the edited brief');
   await page.unroute('**/api/terminals');
 
+  // ---- Phase 3: History, Settings, privacy, Orbit's copies -------------------------------
+  const acme = (await api('/api/index')).body.projects.find((x) => x.name === 'acme-api').cwd;
+  await page.locator('.side-nav button', { hasText: 'History' }).click(); await page.waitForTimeout(600);
+  const hist = await page.locator('.libnav button').allInnerTexts();
+  check(hist.join('|') === 'Find|Timeline|Kept by Orbit|Notes and plans|Background and cloud|What Claude knows', `History views: ${hist.join(', ')}`);
+  await page.locator('.libnav button', { hasText: 'Kept by Orbit' }).click(); await page.waitForTimeout(600);
+  const keptRows = await page.locator('.kept-list li').count();
+  check(keptRows >= 1, `Kept by Orbit lists conversations Claude Code deleted (${keptRows})`);
+  // Settings is a page with every section, and the 0.5 Toolkit page lands in Settings › Tools.
+  await page.locator('.side-settings').click(); await page.waitForTimeout(500);
+  const secs = await page.locator('.settings .libnav button').allInnerTexts();
+  check(secs.join('|') === 'Appearance|Notifications|AI summaries|Storage|Privacy|Other computers|Tools|Keyboard|About', `Settings sections: ${secs.join(', ')}`);
+  for (const sname of secs) { await page.locator('.settings .libnav button', { hasText: new RegExp(`^${sname}$`) }).click(); await page.waitForTimeout(350); }
+  check(/not made by or affiliated with Anthropic/.test(await page.locator('.set-page').innerText()), 'About states Orbit is independent of Anthropic');
+  // Privacy: a private project never appears in search, summaries or the brief.
+  const srchBefore = await api('/api/search?q=rate');
+  check(srchBefore.body.groups.some((g) => g.cwd === acme), 'before: search finds acme-api');
+  await page.locator('.settings .libnav button', { hasText: /^Privacy$/ }).click(); await page.waitForTimeout(500);
+  await page.getByLabel('Keep acme-api private').check(); await page.waitForTimeout(700);
+  const after = await api('/api/search?q=rate');
+  check(!after.body.groups.some((g) => g.cwd === acme), 'private project left out of search results');
+  const idx2 = (await api('/api/index')).body;
+  const acmeKeys = idx2.sessions.filter((x) => x.cwd === acme).map((x) => x.key);
+  check(!acmeKeys.some((k) => idx2.headlines?.[k]), 'private project has no AI summaries shown');
+  const pd = (await api('/api/v2/project?cwd=' + encodeURIComponent(acme))).body;
+  check(pd.excluded && Object.keys(pd.summaries).length === 0 && !/Where things stand|Files changed|Still open/.test(pd.continuation.brief), 'private project brief carries none of its history');
+  const sumTry = await api('/api/summaries/run', { keys: acmeKeys });
+  check(sumTry.status !== 200 || sumTry.body.added === 0, 'private project sessions are never queued for summaries');
+  await page.getByLabel('Keep acme-api private').uncheck(); await page.waitForTimeout(700);
+  check((await api('/api/search?q=rate')).body.groups.some((g) => g.cwd === acme), 'making it public again restores search');
+  // Deleting Orbit's copies asks first (UI) and is refused without confirmation (API).
+  const kept = idx2.sessions.find((x) => x.archive?.state === 'copy');
+  const noConfirm = await page.evaluate(async (k) => (await fetch('/api/v2/archive/forget', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json', 'x-orbit': '1' }, body: JSON.stringify({ keys: [k] }) })).status, kept.key);
+  check(noConfirm === 400, 'deleting Orbit\'s copies without confirmation is refused');
+  const delBtn = page.locator('.set-plist li', { hasText: kept.cwd.split('/').pop() }).getByRole('button', { name: /Delete Orbit's copies/ });
+  await delBtn.click(); await page.waitForTimeout(300);
+  check(await page.locator('.set-confirm').count() === 1 && /Claude Code's own files stay/.test(await page.locator('.set-confirm').innerText()), 'the UI confirms first and says Claude Code\'s files stay');
+  await page.locator('.set-confirm').getByRole('button', { name: 'Cancel' }).click();
+  const transcriptBefore = (await api('/api/session?key=' + encodeURIComponent(kept.key))).body.transcriptPath;
+  const del = await api('/api/v2/archive/forget', { keys: [kept.key], confirm: true });
+  const afterDel = (await api('/api/session?key=' + encodeURIComponent(kept.key))).body;
+  check(del.status === 200 && del.body.sessions === 1 && afterDel.transcriptPath === transcriptBefore && !afterDel.archive, 'delete removes only Orbit\'s copy; Claude Code\'s transcript remains');
+
   check(errors.length === 0, `no script errors${errors.length ? `: ${errors[0]}` : ''}`);
 } finally { await browser.close(); server.kill(); }
+
+// ---- First run with zero sessions: describe the work, press Start (2 interactions) ----------------
+{
+  const fs = await import('node:fs'); const os = await import('node:os');
+  const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-e2e-empty-'));
+  for (const d of ['claude', 'orbit', 'desktop']) fs.mkdirSync(path.join(empty, d));
+  const PORT2 = PORT + 61;
+  const s2 = spawn(process.execPath, ['bin/orbit.js', '--no-open', `--port=${PORT2}`], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...process.env, CLAUDE_CONFIG_DIR: path.join(empty, 'claude'), ORBIT_HOME: path.join(empty, 'orbit'), ORBIT_DESKTOP_DIR: path.join(empty, 'desktop'), ORBIT_DEMO: '1' /* never read the real ~/.claude */ } });
+  const link2 = await new Promise((res, rej) => {
+    let buf = ''; const t = setTimeout(() => rej(new Error('Orbit (empty) did not start')), 30000);
+    s2.stdout.on('data', (d) => { buf += d; const m = buf.match(/http:\/\/127\.0\.0\.1:\d+\/auth\?t=\S+/); if (m) { clearTimeout(t); res(m[0]); } });
+  });
+  const b2 = await chromium.launch({ channel: 'chrome', headless: true });
+  try {
+    const p2 = await b2.newPage({ viewport: { width: 1280, height: 800 } });
+    const errs = []; p2.on('pageerror', (e) => errs.push(e.message));
+    await p2.goto(link2); await p2.waitForSelector('.side');
+    const idx = await p2.evaluate(async () => (await fetch('/api/index', { credentials: 'same-origin' })).json());
+    check(idx.sessions.length === 0, 'first run: no sessions');
+    check(await p2.locator('.welcome.first').count() === 1, 'first run explains how to start');
+    let sent2 = null;
+    await p2.route('**/api/terminals', async (route) => {
+      if (route.request().method() !== 'POST') return route.continue();
+      sent2 = route.request().postDataJSON();
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: 'e2e-first', title: 'x', cwd: sent2.cwd, exited: false, createdAt: Date.now() }) });
+    });
+    await p2.getByLabel('What should Claude do?').fill('Make a README for this folder');   // interaction 1
+    await p2.getByRole('button', { name: /^Start/ }).click(); await p2.waitForTimeout(500); // interaction 2
+    check(sent2?.mode === 'new' && sent2.prompt === 'Make a README for this folder' && sent2.cwd === idx.home, 'first run: an agent starts in 2 interactions (in the home folder)');
+    check(await p2.locator('.compose-done').count() === 1, 'first run: says the agent started and how to watch it');
+    check(errs.length === 0, `first run: no script errors${errs.length ? `: ${errs[0]}` : ''}`);
+  } finally { await b2.close(); s2.kill(); }
+}
 console.log(failed ? `\n${failed} check(s) failed` : '\nAll checks passed');
 process.exit(failed ? 1 : 0);

@@ -180,6 +180,7 @@ export class Archive {
         if (!st || st.size > MAX_FILE) continue;
         const so = sessionOf(f.rel);
         if (this.m.floor && so && (active.get(so.id) ?? st.mtimeMs) < this.m.floor) continue; // pruned for space
+        if (so && this.m.dropped?.[`${slot}/${so.id}`]) continue; // the person deleted Orbit's copy
         const have = this.m.files[key];
         if (have && have.size === st.size && have.mtime === Math.floor(st.mtimeMs) && fs.existsSync(this.gzPath(key))) continue;
         if (have && now - st.mtimeMs < HOT_MS && now - have.at < HOT_REFRESH_MS) continue;
@@ -271,6 +272,35 @@ export class Archive {
     }
     if (restored && this.onChange) this.onChange();
     return { id, restored, skipped, path: main };
+  }
+
+  /**
+   * Delete Orbit's own copies of some sessions. Only files under ~/.orbit/archive are removed;
+   * Claude Code's files are never touched. The sessions are remembered so the next sync does not
+   * copy them back while Claude Code still has them.
+   */
+  forget(ids, dir = claudeDirs()[0]) {
+    const want = new Set([...ids].filter((id) => ID.test(id)));
+    if (!want.size) return { sessions: 0, files: 0, bytes: 0 };
+    const slot = slotFor(dir);
+    const root = archiveRoot() + path.sep;
+    let files = 0, bytes = 0;
+    const gone = new Set();
+    for (const [key, f] of Object.entries(this.m.files)) {
+      if (!key.startsWith(slot + '/')) continue;
+      const so = sessionOf(key.slice(slot.length + 1));
+      if (!so || !want.has(so.id)) continue;
+      const p = this.gzPath(key);
+      if (!p.startsWith(root)) continue;
+      try { fs.unlinkSync(p); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+      delete this.m.files[key];
+      files++; bytes += f.gz || 0; gone.add(so.id);
+    }
+    this.m.dropped = this.m.dropped || {};
+    for (const id of want) this.m.dropped[`${slot}/${id}`] = Date.now();
+    this.save();
+    if (files && this.onChange) this.onChange();
+    return { sessions: gone.size, files, bytes };
   }
 
   /** Restore every archived session whose transcript Claude Code no longer has. */

@@ -107,6 +107,9 @@ export function Home() {
           <p className="now-lede">{data.sessions.length ? status : 'Orbit shows every Claude Code session on this computer and helps you pick the next step.'}</p>
         </header>
 
+        {data.sessions.length > 0 && <Welcome />}
+        {!data.sessions.length && <FirstRun />}
+
         {data.retention.days < 90 && <RetentionNote days={data.retention.days} file={data.retention.file} archived={!!data.archive?.enabled} />}
 
         {quiet && <Composer hero />}
@@ -249,13 +252,16 @@ function RetentionNote({ days, file, archived }: { days: number; file: string; a
 /** Start new work in plain words. The hero version is the page when nothing else is going on. */
 function Composer({ hero = false }: { hero?: boolean }) {
   const o = useOrbit();
-  const folders = o.data.projects.filter((p) => p.cwd && p.exists && !p.machine);
+  const known = o.data.projects.filter((p) => p.cwd && p.exists && !p.machine);
+  // First run: no project yet, so offer the home folder, or any folder inside it.
+  const folders = known.length ? known : o.home ? [{ cwd: o.home, name: 'Home folder' }] : [];
   const [cwd, setCwd] = useState(folders[0]?.cwd ?? '');
+  const [other, setOther] = useState(false);
   const [text, setText] = useState('');
   const [started, setStarted] = useState<{ id: string; name: string } | null>(null);
   const ta = useRef<HTMLTextAreaElement>(null);
   useEffect(() => { const f = () => { ta.current?.focus(); ta.current?.scrollIntoView({ block: 'center', behavior: 'smooth' }); }; window.addEventListener('orbit:new-work', f); return () => window.removeEventListener('orbit:new-work', f); }, []);
-  const name = folders.find((p) => p.cwd === cwd)?.name ?? '';
+  const name = folders.find((p) => p.cwd === cwd)?.name ?? cwd.split(/[\\/]/).filter(Boolean).pop() ?? '';
   const go = async () => {
     if (!cwd || !text.trim()) { ta.current?.focus(); return; }
     const t = await o.openTermHere({ mode: 'new', cwd, prompt: text.trim() });
@@ -269,12 +275,54 @@ function Composer({ hero = false }: { hero?: boolean }) {
         <textarea ref={ta} rows={hero ? 3 : 2} value={text} onChange={(e) => setText(e.target.value)} placeholder='Describe what you want, e.g. "turn sales.csv into a chart of weekly sign-ups"'
           onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); go(); } }} aria-label="What should Claude do?" />
         <div className="compose-row">
-          <label>Project <select value={cwd} onChange={(e) => setCwd(e.target.value)}>{folders.map((p) => <option key={p.cwd!} value={p.cwd!}>{p.name}</option>)}</select></label>
+          {other
+            ? <label>Folder <input className="field small mono" value={cwd} onChange={(e) => setCwd(e.target.value)} placeholder={o.home ? `${o.home}/my-project` : '/path/to/folder'} aria-label="Folder to work in" /></label>
+            : <label>{known.length ? 'Project' : 'Folder'} <select value={cwd} onChange={(e) => { if (e.target.value === '\u0000other') { setOther(true); return; } setCwd(e.target.value); }}>
+                {folders.map((p) => <option key={p.cwd!} value={p.cwd!}>{p.name}</option>)}
+                <option value={'\u0000other'}>Another folder…</option>
+              </select></label>}
           <button className="primary" disabled={!o.canTerm} onClick={go}>Start <kbd>⌘↵</kbd></button>
         </div>
       </div>
       {started && <p className="compose-done">Claude started on it in {started.name}. It shows up under Needs you when it has a question. <button className="linkish" onClick={() => o.focusTab({ type: 'term', id: started.id })}>Watch it work</button></p>}
       {!o.canTerm && <p className="now-hint">Starting work needs Orbit's built-in terminal, which is not available on this computer.</p>}
+    </section>
+  );
+}
+
+/** Shown once, on the first visit, to someone who already has sessions: where things are. */
+function Welcome() {
+  const o = useOrbit();
+  const [seen, setSeen] = useState(() => { try { return localStorage.getItem('orbit.welcomed') === '1'; } catch { return true; } });
+  if (seen) return null;
+  const done = () => { try { localStorage.setItem('orbit.welcomed', '1'); } catch {} setSeen(true); };
+  const n = o.data.sessions.length, p = o.data.projects.length;
+  return (
+    <section className="welcome" aria-label="Welcome to Orbit">
+      <div className="grow">
+        <h3>Orbit found {n} conversation{n === 1 ? '' : 's'} in {p} project{p === 1 ? '' : 's'}.</h3>
+        <p><b>Now</b> (this page) shows what needs you and what is running. <b>Projects</b> shows where each piece of work stands and how to continue it. <b>History</b> finds anything you or Claude said.</p>
+        {o.data.archive?.enabled === false && <p className="faint">Claude Code deletes conversations after {o.data.retention.days} days. <button className="linkish" onClick={() => o.openSettings('storage')}>Keep copies in Orbit</button></p>}
+      </div>
+      <div className="welcome-acts">
+        <button onClick={() => { done(); o.showProjects(); }}>See projects</button>
+        <button className="ghost" onClick={done}>Got it</button>
+      </div>
+    </section>
+  );
+}
+
+/** Nothing has run yet: say what Orbit is for, and let the composer below start the first agent. */
+function FirstRun() {
+  const o = useOrbit();
+  return (
+    <section className="welcome first" aria-label="Getting started">
+      <ol>
+        <li>Describe what you want done below, in plain words.</li>
+        <li>Press <b>Start</b>. Claude works in that folder; you can watch it, or come back later.</li>
+        <li>When Claude has a question, it shows up here under <b>Needs you</b>.</li>
+      </ol>
+      {!o.canTerm && <p className="faint">You can also run <code>claude</code> in any terminal. Orbit picks it up automatically.</p>}
     </section>
   );
 }

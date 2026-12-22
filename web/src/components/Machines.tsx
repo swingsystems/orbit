@@ -1,3 +1,4 @@
+import { PanelShell } from './PanelShell';
 import { useEffect, useState } from 'react';
 import { api, type Machine } from '../api';
 import { useOrbit } from '../ctx';
@@ -30,7 +31,7 @@ export function MachinesStrip() {
   );
 }
 
-export function MachinesPanel({ onClose }: { onClose: () => void }) {
+export function MachinesPanel({ onClose, inline }: { onClose: () => void; inline?: boolean }) {
   const o = useOrbit();
   const [list, setList] = useState<Machine[]>(o.data.machines ?? []);
   const [host, setHost] = useState('');
@@ -46,7 +47,7 @@ export function MachinesPanel({ onClose }: { onClose: () => void }) {
     return () => clearInterval(t);
   }, [checking]);
   useEffect(() => {
-    const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    const k = (e: KeyboardEvent) => !inline && e.key === 'Escape' && onClose();
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
   }, [onClose]);
@@ -60,12 +61,11 @@ export function MachinesPanel({ onClose }: { onClose: () => void }) {
   const remove = async (n: string) => { setList(await api.removeMachine(n)); o.reload(); };
 
   return (
-    <div className="modal-veil" onMouseDown={onClose}>
-      <div className="modal" role="dialog" aria-label="Machines" onMouseDown={(e) => e.stopPropagation()}>
+    <PanelShell inline={inline} onClose={onClose} label="Machines">
         <header className="modal-head arch">
           <MachineIcon size={18} />
           <h2>Machines</h2>
-          <button className="iconbtn" onClick={onClose} aria-label="Close">✕</button>
+          {!inline && <button className="iconbtn" onClick={onClose} aria-label="Close">✕</button>}
         </header>
         <p>See Claude Code sessions from another computer (a dev server, a second laptop) next to yours, and resume them in Orbit's terminal over ssh.</p>
         <ul className="consent">
@@ -104,7 +104,6 @@ export function MachinesPanel({ onClose }: { onClose: () => void }) {
           <span className="small faint grow">Sessions refresh every 2 minutes.</span>
           <button className="primary" disabled={busy || !host.trim()} onClick={add}>{busy ? 'Adding…' : 'Add and check'}</button>
         </footer>
-      </div>
-    </div>
+    </PanelShell>
   );
 }

@@ -52,7 +52,7 @@ export function ProjectPage({ cwd }: { cwd: string }) {
         <header className="proj-head">
           <span className="pav huge" style={{ background: avatarColor(p.name) }} aria-hidden>{initials(p.name)}</span>
           <div className="proj-title">
-            <h2>{p.name}</h2>
+            <h2>{p.name}{d.excluded && <span className="chip-private" title="Left out of search, AI summaries and new-session text">Private</span>}</h2>
             <p className="faint">{tildify(p.cwd, o.home)} · {p.sessions} session{p.sessions === 1 ? '' : 's'}{p.costUSD ? ` · ${usd(p.costUSD)}` : ''} · last active {ago(p.lastActiveAt)}{p.exists ? '' : ' · folder no longer exists'}</p>
           </div>
           <div className="proj-acts">
@@ -178,6 +178,8 @@ export function ProjectPage({ cwd }: { cwd: string }) {
               <p className="kv-line"><span>This week</span><b>{tokens(d.usage.week)}</b></p>
               {d.usage.byModel.map((m) => <p key={m.model} className="kv-line"><span>{m.model}</span><b>{Math.round(m.share * 100)}%</b></p>)}
               <p className="faint small">Input, output and cache-write tokens. Cache reads this week: {tokens(d.usage.cacheReads)}.</p>
+              <h3 className="now-label" style={{ marginTop: 20 }}>Privacy</h3>
+              <p className="small">{d.excluded ? 'Private: left out of search, AI summaries and new-session text.' : 'Included in search, AI summaries and new-session text.'} <button className="linkish" onClick={() => o.openSettings('privacy')}>Change</button></p>
               <h3 className="now-label" style={{ marginTop: 20 }}>Folder</h3>
               <p className="mono small wrap">{tildify(p.cwd, o.home)}</p>
               <p className="faint small">{Object.entries(p.origins).map(([k, v]) => `${v} from ${k === 'cli' ? 'the terminal' : k === 'ide' ? 'an IDE' : k === 'desktop' ? 'the desktop app' : k}`).join(', ')}</p>
@@ -261,7 +263,7 @@ function ContinuePanel({ d, onClose }: { d: ProjectDetail; onClose: () => void }
         </div>
         {showBrief && (
           <div className="brief">
-            <p className="brief-k">What the new session will receive. Edit anything; this exact text is sent.</p>
+            <p className="brief-k">What the new session will receive. Edit anything; this exact text is sent.{c.excluded ? ' This project is private, so nothing from its history is included.' : ''}</p>
             <textarea ref={ta} value={brief} onChange={(e) => setBrief(e.target.value)} rows={14} aria-label="Opening message for the new session" />
             <div className="brief-acts">
               <button className="ghost small" onClick={() => setBrief(c.brief)} disabled={brief === c.brief}>Reset</button>

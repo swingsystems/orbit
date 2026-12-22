@@ -26,7 +26,7 @@ const rel = (f, cwd) => (cwd && (f.startsWith(cwd + '/') || f.startsWith(cwd + '
  * @param {Record<string, any>} a.summaries  session key -> summary (headline, summary, done, decisions, open)
  * @param {object[]} a.notes  handoff notes for this project (kind 'handoff')
  */
-export function continuation({ project, sessions, summaries = {}, notes = [], now = Date.now() }) {
+export function continuation({ project, sessions, summaries = {}, notes = [], now = Date.now(), excluded = false }) {
   const byRecent = [...sessions].sort((a, b) => b.lastActiveAt - a.lastActiveAt);
   const live = byRecent.filter((s) => s.live);
   const waiting = live.find((s) => s.live.status !== 'busy');
@@ -68,7 +68,8 @@ export function continuation({ project, sessions, summaries = {}, notes = [], no
     new: last ? 'The last session is more than a week old or cannot be resumed, so a fresh start with a summary is cleaner.' : 'There is no earlier session to resume.',
   }[recommended];
 
-  return { recommended, why, options, brief: buildBrief({ project, byRecent, summaries, note, now }) };
+  const brief = excluded ? privateBrief(project) : buildBrief({ project, byRecent, summaries, note, now });
+  return { recommended, why, options, brief, excluded };
 }
 
 /** The opening message for a new session: what Orbit knows, in plain text, editable before sending. */
@@ -95,6 +96,12 @@ export function buildBrief({ project, byRecent, summaries, note, now = Date.now(
 
   lines.push('Before changing anything, check the current state of these files, then tell me what you plan to do next.');
   return lines.join('\n');
+}
+
+/** For a project excluded in Settings › Privacy: nothing from its history goes into the brief. */
+export function privateBrief(project) {
+  return [`Continue work in this project: ${project.name}.`, '',
+    'Look at the current state of the project first, then tell me what you plan to do next.'].join('\n');
 }
 
 /** Files Claude edited in this project, newest first, with the sessions that touched them. */

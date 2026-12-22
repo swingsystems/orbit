@@ -34,13 +34,15 @@ const VIEWS = [
   { name: 'lib-find', go: async (p) => { await lib(p, 'Find'); await p.locator('input[aria-label=Search]').fill('redis'); await p.waitForTimeout(700); } },
   { name: 'lib-timeline', go: async (p) => lib(p, 'Timeline') },
   { name: 'lib-notes', go: async (p) => lib(p, 'Notes and plans') },
-  { name: 'lib-agents', go: async (p) => lib(p, 'Background agents') },
+  { name: 'lib-kept', go: async (p) => lib(p, 'Kept by Orbit') },
+  { name: 'lib-agents', go: async (p) => lib(p, 'Background and cloud') },
   { name: 'lib-knows', go: async (p) => lib(p, 'What Claude knows') },
-  { name: 'lib-tools', go: async (p) => lib(p, 'What Claude can use') },
-  { name: 'settings-menu', go: async (p) => { await nav(p, 'Now'); await p.locator('.side-settings').click(); await p.waitForTimeout(300); } },
+  ...['Appearance', 'Notifications', 'AI summaries', 'Storage', 'Privacy', 'Other computers', 'Tools', 'Keyboard', 'About'].map((sec) => ({
+    name: `settings-${sec.toLowerCase().replace(/\s+/g, '-')}`, go: async (p) => { await p.locator('.side-settings').click(); await p.waitForTimeout(300); await p.locator('.settings .libnav button', { hasText: new RegExp(`^${sec}$`) }).click(); await p.waitForTimeout(700); },
+  })),
   { name: 'usage-detail', go: async (p) => { await nav(p, 'Now'); await p.locator('.usage-card').click(); await p.waitForTimeout(400); } },
   { name: 'palette', go: async (p) => { await nav(p, 'Now'); await p.keyboard.press(process.platform === 'darwin' ? 'Meta+k' : 'Control+k'); await p.waitForTimeout(300); await p.keyboard.type('rate'); await p.waitForTimeout(400); } },
-  { name: 'archive-panel', go: async (p) => { await lib(p, 'Find'); await p.locator('.libnav button', { hasText: 'Archive' }).click(); await p.waitForTimeout(600); } },
+  { name: 'privacy-confirm', go: async (p) => { await p.locator('.side-settings').click(); await p.waitForTimeout(300); await p.locator('.settings .libnav button', { hasText: /^Privacy$/ }).click(); await p.waitForTimeout(600); await p.locator('.set-plist button', { hasText: "Delete Orbit's copies" }).first().click(); await p.waitForTimeout(300); } },
 ];
 async function nav(p, label) { await p.locator('.side-nav button', { hasText: label }).first().click(); await p.waitForTimeout(700); }
 async function openProj(p, name) { await nav(p, 'Projects'); await p.locator('.prow-main', { hasText: name }).first().click(); await p.waitForTimeout(1000); }

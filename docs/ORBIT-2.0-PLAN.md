@@ -1,6 +1,6 @@
 # Orbit 2.0: architecture, gap analysis and implementation plan
 
-Status: **approved 2026-12-21 (see section 8). Phases 0, 1 and 2 done; Phase 3 next.**
+Status: **approved 2026-12-21 (see section 8). Phases 0–3 built; Phase 3 awaiting review (1.0 release needs approval).**
 Inputs: the Orbit 2.0 product strategy (ChatGPT), the Orbit redesign brief, community research, and an audit of the current code.
 
 ---
@@ -299,6 +299,16 @@ Each phase is released only when its criteria pass: unit tests, the Playwright a
 - Archive delete removes only Orbit's copies and confirms first (test).
 - First run with zero sessions leads to a started agent in 2 interactions.
 - Release checklist: parity test, audit, real-data run, performance budget met.
+
+**Phase 3 status (2026-12-22): built, not yet released.**
+- History: Find, Timeline, Kept by Orbit (new), Notes and plans, Background and cloud, What Claude knows. 0.5 Toolkit moved to Settings › Tools (old `toolkit` page id redirects there).
+- Settings page replaces the gear menu and the archive, machines and summaries dialogs (same components, shown inline): appearance (incl. classic board), notifications (rules: waiting, finished), AI summaries, storage (retention + archive), privacy, other computers, tools, keyboard, about (independence statement, version).
+- Privacy: `server/privacy.js` (workbook log `exclusions`; a folder and everything inside it). Applied in search, summarizer (no new summaries, existing ones hidden, never queued) and the continuation brief (`privateBrief`). Routes `GET/POST /api/v2/privacy`.
+- Delete Orbit's copies: `Archive.forget()` removes only files under `~/.orbit/archive` and records them in manifest `dropped` so sync does not copy them back. `POST /api/v2/archive/forget` requires `confirm: true`; the UI confirms inline and says what is lost.
+- Onboarding: zero sessions → steps + composer in the home folder (or any folder inside it; server checks with realpath). Existing users → one-time "Orbit found N conversations in M projects" card.
+- README, landing page and screenshots (`scripts/screenshots.mjs`, demo data) updated.
+- Results: unit 70/70 (5 new in `test/phase3.test.js`); e2e 48/48 incl. private project out of search/summaries/brief, delete refused without confirmation, delete keeps Claude Code's transcript, first run starts an agent in 2 interactions (request intercepted, no real agent); strict audit 174 screens clean; real data 331 sessions / 28 projects, no script errors.
+- Not done: the 0.5 demo GIF is no longer linked from the README (it shows the old UI) and needs re-recording; Find still uses 0.5's amber styling.
 
 ### Phase 4: Continuity (1.5)
 

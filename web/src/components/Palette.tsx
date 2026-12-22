@@ -3,7 +3,7 @@ import type { Handoff, Project, Session } from '../api';
 import { ORIGIN_LABEL, ago, sessionMatches, status, tildify } from '../util';
 
 type Item =
-  | { kind: 'action'; id: 'board' | 'workspace' | 'timeline' | 'search' | 'handoffs' | 'toolkit' | 'agents' | 'memory' | 'shell' | 'archive' | 'machines'; label: string; hint: string }
+  | { kind: 'action'; id: 'board' | 'workspace' | 'timeline' | 'search' | 'handoffs' | 'toolkit' | 'agents' | 'memory' | 'shell' | 'archive' | 'machines' | 'kept' | 'privacy' | 'settings'; label: string; hint: string }
   | { kind: 'folder'; p: Project }
   | { kind: 'session'; s: Session }
   | { kind: 'handoff'; h: Handoff }
@@ -11,17 +11,20 @@ type Item =
   | { kind: 'fulltext' };
 
 const ACTIONS: Extract<Item, { kind: 'action' }>[] = [
-  { kind: 'action', id: 'board', label: 'Go to Board', hint: 'G B' },
-  { kind: 'action', id: 'workspace', label: 'Go to Workspace', hint: 'G W' },
-  { kind: 'action', id: 'timeline', label: 'Go to Timeline', hint: 'G T' },
-  { kind: 'action', id: 'search', label: 'Go to Search', hint: '/' },
-  { kind: 'action', id: 'handoffs', label: 'Go to Handoffs', hint: 'G H' },
-  { kind: 'action', id: 'agents', label: 'Go to Agents (background and cloud sessions)', hint: 'G A' },
-  { kind: 'action', id: 'memory', label: 'Go to Memory (what Claude remembers, CLAUDE.md)', hint: 'G M' },
-  { kind: 'action', id: 'toolkit', label: 'Go to Toolkit (plugins, skills, MCP, connectors)', hint: 'G K' },
+  { kind: 'action', id: 'board', label: 'Go to Now', hint: 'G N' },
+  { kind: 'action', id: 'workspace', label: 'Go to Projects', hint: 'G P' },
+  { kind: 'action', id: 'search', label: 'Find in History', hint: '/' },
+  { kind: 'action', id: 'timeline', label: 'History: Timeline', hint: 'G T' },
+  { kind: 'action', id: 'kept', label: 'History: Kept by Orbit (conversations Claude Code deleted)', hint: '' },
+  { kind: 'action', id: 'handoffs', label: 'History: Notes and plans', hint: '' },
+  { kind: 'action', id: 'agents', label: 'History: Background and cloud agents', hint: 'G A' },
+  { kind: 'action', id: 'memory', label: 'History: What Claude knows (memory, CLAUDE.md)', hint: 'G M' },
+  { kind: 'action', id: 'toolkit', label: 'Settings: Tools (plugins, skills, MCP, connectors)', hint: 'G K' },
   { kind: 'action', id: 'shell', label: 'New shell', hint: '' },
-  { kind: 'action', id: 'machines', label: 'Machines: sessions from other computers over ssh', hint: '' },
-  { kind: 'action', id: 'archive', label: 'Transcript archive: back up and restore', hint: '' },
+  { kind: 'action', id: 'machines', label: 'Settings: Other computers (over ssh)', hint: '' },
+  { kind: 'action', id: 'archive', label: 'Settings: Storage (archive and restore)', hint: '' },
+  { kind: 'action', id: 'privacy', label: 'Settings: Privacy (private projects, delete Orbit\'s copies)', hint: '' },
+  { kind: 'action', id: 'settings', label: 'Go to Settings', hint: 'G ,' },
 ];
 const TOP_SESSIONS = 8;
 
@@ -34,7 +37,7 @@ export function Palette({
 }: {
   open: boolean; setOpen: (v: boolean) => void; sessions: Session[]; projects: Project[]; home?: string;
   onSession: (s: Session) => void; onProject: (p: Project) => void;
-  onAction: (a: 'board' | 'workspace' | 'timeline' | 'search' | 'handoffs' | 'toolkit' | 'agents' | 'memory' | 'shell' | 'archive' | 'machines') => void; onSeeAll: (q: string) => void;
+  onAction: (a: 'board' | 'workspace' | 'timeline' | 'search' | 'handoffs' | 'toolkit' | 'agents' | 'memory' | 'shell' | 'archive' | 'machines' | 'kept' | 'privacy' | 'settings') => void; onSeeAll: (q: string) => void;
   handoffs: Handoff[]; onHandoff: (h: Handoff) => void; onFullText: (q: string) => void;
 }) {
   const [q, setQ] = useState('');
