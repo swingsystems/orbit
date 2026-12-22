@@ -1,6 +1,6 @@
 # Orbit 2.0: architecture, gap analysis and implementation plan
 
-Status: **approved 2026-12-21 (see section 8). Phases 0–3 committed; Phase 4 built (suggested objectives still to do); 1.0 release needs approval.**
+Status: **approved 2026-12-21 (see section 8). Phases 0–4 committed; Phase 5 next; 1.0 release needs approval.**
 Inputs: the Orbit 2.0 product strategy (ChatGPT), the Orbit redesign brief, community research, and an audit of the current code.
 
 ---
@@ -322,7 +322,7 @@ Each phase is released only when its criteria pass: unit tests, the Playwright a
 - No outcome is labelled "Recorded" without a matching tool result.
 - Version compare matches the file-history content exactly (test).
 
-**Phase 4 status (2026-12-22): built except suggested objectives.**
+**Phase 4 status (2026-12-22): done.**
 - `server/evidence.js`: checks are recognised by the program that starts a shell segment (never words elsewhere, never here-document bodies). Labels: Verified (a passing check of the claimed kind after the last file change), Needs review (the last such check failed), Reported (anything else), Accepted (you). When `|`, `;` or `||` hides the exit code, the runner's own printed summary (e.g. "Tests 70 passed", "1 failing") or an echoed `exit $?` is used; unclear output stays Reported. A file write alone never verifies a claim.
 - Decisions with sources: matched to the transcript message they came from (distinctive-word overlap ≥ 50%, ≥ 2 words). Unsourced decisions are counted, not shown. Accept, correct and supersede are stored in the workbook (`decisions`); outcome verdicts in `outcomes`; accepted file versions in `accepted-versions`.
 - Deep links: any source or check opens the session at that exact message (tool calls unfold, the result too).
@@ -332,7 +332,8 @@ Each phase is released only when its criteria pass: unit tests, the Playwright a
 - Real data (196 sessions with transcripts): 128 checks recognised; 126 had their exit code hidden by a pipe, of which test runs 61 pass / 6 fail / 9 unclear, builds 63 / 3 / 3, type checks 5 / 2 / 47 unclear (tsc output mixed with other commands). Only 1 session has an AI summary, so most outcomes are Reported until summaries are run.
 - Results: unit 83/83; e2e 63/63 (incl. no Verified without a matching passing result, every decision shown has a source, compare equals file-history bytes); strict audit 186 screens.
 - The audit's overlap check now measures only the visible part of text (clipped by scroll boxes), which removed false positives without hiding visible overlaps.
-- Not done: suggested objectives.
+- Suggested objectives (`server/objectives.js`): sessions in a project from the last 60 days are linked when they edited the same file, share two words used by at most a fifth of the project's sessions, or share one word used by only those two. Groups of 2–12 are offered on the project overview; one click confirms (named after the shortest title, renamable), "Not related" is remembered (workbook `objectives`). Real data: 3 suggestions across 28 projects. Unit 85/85, e2e 67/67, audit 192 screens.
+- Labels use Claude Code's own terms (2026-12-22): Search, Deleted sessions, Handoffs & plans, Background agents, Memory; project tabs Sessions, Files, Memory; Settings Remote machines, Plugins & MCP.
 
 ### Phase 5: Beyond Claude Code (2.0)
 

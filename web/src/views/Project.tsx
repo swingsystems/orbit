@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { api, type ContinueOption, type Decision, type Handoff, type Overlap, type ProjectDetail, type Session } from '../api';
+import { api, type ContinueOption, type Decision, type Handoff, type Objective, type Overlap, type ProjectDetail, type Session } from '../api';
 import { useOrbit } from '../ctx';
 import { FolderToolkit } from '../components/FolderToolkit';
 import { Spark } from '../components/bits';
@@ -79,6 +79,7 @@ export function ProjectPage({ cwd }: { cwd: string }) {
           <div className="proj-grid">
             <section className="proj-sec">
               {over.length > 0 && <OverlapNote list={over} cwd={cwd} />}
+              <Objectives cwd={cwd} sessions={sessions} summaries={d.summaries} stamp={stamp} />
               <h3 className="now-label">Where this stands</h3>
               {sum && latestWithSummary ? (
                 <div className="stand">
@@ -346,6 +347,58 @@ export function OverlapNote({ list, cwd }: { list: Overlap[]; cwd?: string | nul
           <li key={x.file}><code>{rel(x.file, cwd ?? x.cwd)}</code>: {x.sessions.map((s, i) => <span key={s.key}>{i ? ' and ' : ''}<button className="linkish" onClick={() => { const ss = o.data.sessions.find((y) => y.key === s.key); if (ss) o.openSession(ss); }}>{s.title}</button>{s.live ? ' (running)' : ''}</span>)}</li>
         ))}
       </ul>
+    </div>
+  );
+}
+
+/** Pieces of work that span several sessions: confirmed ones first, then Orbit's suggestions (one click to confirm). */
+function Objectives({ cwd, sessions, summaries, stamp }: { cwd: string; sessions: Session[]; summaries: ProjectDetail['summaries']; stamp: string }) {
+  const o = useOrbit();
+  const [d, setD] = useState<{ suggested: Objective[]; confirmed: Objective[] } | null>(null);
+  const [tick, setTick] = useState(0);
+  const [rename, setRename] = useState<{ id: string; name: string } | null>(null);
+  useEffect(() => { let alive = true; api.objectives(cwd).then((r) => alive && setD(r)).catch(() => {}); return () => { alive = false; }; }, [cwd, stamp, tick]);
+  if (!d || (!d.suggested.length && !d.confirmed.length)) return null;
+  const byKey = new Map(sessions.map((s) => [s.key, s]));
+  const act = async (b: Parameters<typeof api.setObjective>[0], msg?: string) => { try { await api.setObjective(b); if (msg) o.flash(msg); setRename(null); setTick((n) => n + 1); } catch (e) { o.flash((e as Error).message); } };
+  const list = (keys: string[]) => keys.map((k) => byKey.get(k)).filter((s): s is Session => !!s);
+  return (
+    <div className="objs">
+      {d.confirmed.map((x) => {
+        const ss = list(x.sessions);
+        const open = [...new Set(ss.flatMap((s) => summaries[s.key]?.open ?? []))].slice(0, 4);
+        return (
+          <section key={x.id} className="obj">
+            <div className="obj-head">
+              {rename?.id === x.id
+                ? <form className="obj-rename" onSubmit={(e) => { e.preventDefault(); act({ action: 'rename', id: x.id, cwd, name: rename.name }); }}>
+                    <input className="field small" value={rename.name} onChange={(e) => setRename({ id: x.id, name: e.target.value })} aria-label="Objective name" autoFocus />
+                    <button className="small primary" disabled={!rename.name.trim()}>Save</button>
+                    <button type="button" className="small ghost" onClick={() => setRename(null)}>Cancel</button>
+                  </form>
+                : <><span className="obj-k">Objective</span><b>{x.name}</b><span className="faint small">{ss.length} sessions</span><span className="grow" />
+                    <button className="linkish small" onClick={() => setRename({ id: x.id, name: x.name })}>Rename</button>
+                    <button className="linkish small" onClick={() => act({ action: 'delete', id: x.id, cwd }, 'Removed the objective. Its sessions are untouched.')}>Remove</button></>}
+            </div>
+            <ol className="obj-sessions">{ss.map((s) => <li key={s.key}><button className="linkish" onClick={() => o.openSession(s)}>{o.data.headlines?.[s.key] ?? s.displayTitle}</button> <span className="faint small">{ago(s.lastActiveAt)}</span></li>)}</ol>
+            {open.length > 0 && <p className="small"><span className="faint">Still open: </span>{open.join(' · ')}</p>}
+          </section>
+        );
+      })}
+      {d.suggested.slice(0, 2).map((x) => {
+        const ss = list(x.sessions);
+        const because = x.why?.files.length ? `both edited ${x.why.files.map((f) => f.split('/').pop()).slice(0, 2).join(', ')}` : x.why?.words.length ? `they share “${x.why.words.slice(0, 3).join('”, “')}”` : '';
+        return (
+          <section key={x.id} className="obj suggested" aria-label="Suggested objective">
+            <p className="obj-q"><span className="obj-k">Suggestion</span> These {ss.length} sessions look like one piece of work{because ? <span className="faint"> ({because})</span> : null}:</p>
+            <ol className="obj-sessions">{ss.map((s) => <li key={s.key}><button className="linkish" onClick={() => o.openSession(s)}>{s.displayTitle}</button> <span className="faint small">{ago(s.lastActiveAt)}</span></li>)}</ol>
+            <div className="obj-acts">
+              <button className="small" onClick={() => act({ action: 'confirm', id: x.id, cwd, name: x.name, sessions: x.sessions }, `Grouped as “${x.name}”. Rename it any time.`)}>Group as “{x.name}”</button>
+              <button className="small ghost" onClick={() => act({ action: 'dismiss', id: x.id, cwd, sessions: x.sessions })}>Not related</button>
+            </div>
+          </section>
+        );
+      })}
     </div>
   );
 }

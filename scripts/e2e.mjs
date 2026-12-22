@@ -229,6 +229,22 @@ try {
   const ov = await api('/api/v2/overlaps');
   check(ov.status === 200 && Array.isArray(ov.body.overlaps), 'overlap check available');
 
+  // Suggested objectives: one click groups related sessions; "Not related" makes it go away for good.
+  await page.locator('.crumbs button', { hasText: 'acme-api' }).click(); await page.waitForTimeout(900);
+  await page.locator('.proj-tabs button', { hasText: 'Overview' }).click(); await page.waitForTimeout(600);
+  const sug = page.locator('.obj.suggested');
+  check(await sug.count() >= 1, 'a suggested objective is offered on the project overview');
+  const groupBtn = sug.first().getByRole('button', { name: /^Group as/ });
+  const objName = (await groupBtn.innerText()).replace(/^Group as “|”$/g, '');
+  await groupBtn.click(); await page.waitForTimeout(900);
+  const objs = (await api('/api/v2/project/objectives?cwd=' + encodeURIComponent(acme))).body;
+  check(objs.confirmed.some((x) => x.name === objName && x.sessions.length >= 2) && !objs.suggested.some((x) => x.name === objName), `one click confirms the objective (“${objName}”)`);
+  check(await page.locator('.obj:not(.suggested)', { hasText: objName }).count() === 1, 'the confirmed objective shows on the overview');
+  const dp = (await api('/api/index')).body.projects.find((x) => x.name === 'data-pipeline').cwd;
+  const dsug = (await api('/api/v2/project/objectives?cwd=' + encodeURIComponent(dp))).body.suggested[0];
+  await api('/api/v2/objectives', { action: 'dismiss', id: dsug.id, cwd: dp, sessions: dsug.sessions });
+  check(!(await api('/api/v2/project/objectives?cwd=' + encodeURIComponent(dp))).body.suggested.some((x) => x.id === dsug.id), '"Not related" is remembered');
+
   check(errors.length === 0, `no script errors${errors.length ? `: ${errors[0]}` : ''}`);
 } finally { await browser.close(); server.kill(); }
 

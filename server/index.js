@@ -31,6 +31,7 @@ import { continuation, projectOutputs } from './continuation.js';
 import { Exclusions } from './privacy.js';
 import { EventCache, sessionEvidence, projectDecisions, hash } from './continuity.js';
 import { overlaps } from './evidence.js';
+import { suggestObjectives } from './objectives.js';
 import { backupPath, diffLines, readSide } from './versions.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -277,6 +278,31 @@ export async function startServer({ port = 4777, openBrowser = true } = {}) {
     workbook.put('accepted-versions', { id, key: s.key, path: file, version });
     return { ok: true };
   });
+  // Objectives: groups of sessions that are one piece of work. Suggested by Orbit, confirmed by you.
+  app.get('/api/v2/project/objectives', async (req, reply) => {
+    const cwd = String(req.query.cwd || '');
+    if (!indexer.state.projects.some((p) => p.cwd === cwd)) return reply.code(404).send({ error: 'Project not found' });
+    const known = workbook.list('objectives').filter((r) => r.cwd === cwd);
+    const sessions = indexer.all().filter((x) => x.cwd === cwd && !x.machine);
+    return { suggested: suggestObjectives(sessions, { known }), confirmed: known.filter((r) => r.state === 'confirmed').map(({ op, ...r }) => r) };
+  });
+  app.post('/api/v2/objectives', async (req, reply) => {
+    const { action, id, cwd, name, sessions } = req.body || {};
+    if (typeof id !== 'string' || !/^[0-9a-f]{12}$/.test(id) || !indexer.state.projects.some((p) => p.cwd === cwd)) return reply.code(400).send({ error: 'Unknown objective' });
+    if (action === 'delete') { if (workbook.get('objectives', id)) workbook.del('objectives', id); return { ok: true }; }
+    const keys = Array.isArray(sessions) ? sessions.map(String).filter((k) => indexer.get(k)?.cwd === cwd).slice(0, 50) : [];
+    if (action === 'dismiss') { workbook.put('objectives', { id, cwd, state: 'dismissed', sessions: keys }); return { ok: true }; }
+    if (action === 'confirm' || action === 'rename') {
+      const prev = workbook.get('objectives', id);
+      const title = String(name || prev?.name || '').trim().slice(0, 120);
+      if (!title) return reply.code(400).send({ error: 'Give the objective a name' });
+      if (!keys.length && !prev) return reply.code(400).send({ error: 'Pick its sessions' });
+      workbook.put('objectives', { id, cwd, state: 'confirmed', name: title, sessions: keys.length ? keys : prev.sessions });
+      return { ok: true };
+    }
+    return reply.code(400).send({ error: 'Unknown action' });
+  });
+
   // Files two sessions edited within a day of each other (one may overwrite the other).
   app.get('/api/v2/overlaps', async (req) => {
     const cwd = req.query.cwd ? String(req.query.cwd) : null;

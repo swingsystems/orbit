@@ -1233,3 +1233,15 @@ button.now-row:hover { background: color-mix(in srgb, var(--text) 4%, transparen
 @media (max-width: 700px) {
   .oacts .linkish, .linkish.src { min-height: 28px; min-width: 28px; padding: 4px 6px; }
 }
+.objs { display: flex; flex-direction: column; gap: 10px; margin: 0 0 22px; }
+.obj { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; background: var(--s1); font-size: 14px; }
+.obj.suggested { border-style: dashed; background: transparent; }
+.obj-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 10px; }
+.obj-k { font-size: 12px; font-weight: 600; color: var(--faint); margin-right: 4px; }
+.obj-q { margin: 0 0 6px; }
+.obj-sessions { margin: 6px 0; padding-left: 20px; }
+.obj-sessions li { margin: 2px 0; }
+.obj-sessions .linkish { text-align: left; overflow-wrap: anywhere; }
+.obj-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.obj-rename { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; flex: 1; }
+.obj-rename .field { flex: 1 1 220px; }

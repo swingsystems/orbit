@@ -161,3 +161,29 @@ describe('overlapping edits', () => {
     expect(r[0]).toMatchObject({ live: 1 });
   });
 });
+
+describe('suggested objectives', async () => {
+  const { suggestObjectives } = await import('../server/objectives.js');
+  const now = 1e12;
+  const s = (key, title, files = [], daysAgo = 1) => ({ key, displayTitle: title, firstPrompt: '', filesTouched: files, lastActiveAt: now - daysAgo * 864e5, startedAt: now - daysAgo * 864e5 });
+  const sessions = [
+    s('a', 'Rate limiter for tenants', ['/w/src/rate.ts']), s('b', 'Fix flaky limiter test', ['/w/src/rate.ts']),
+    s('c', 'Webhook retry queue'), s('d', 'Payment retries and idempotency'),
+    s('e', 'Update the README'), s('f', 'Dark mode tokens'), s('g', 'Old work on rate.ts', ['/w/src/rate.ts'], 90),
+  ];
+  it('groups sessions that share a file or a rare word, ignoring old sessions', () => {
+    const g = suggestObjectives(sessions, { now });
+    const sets = g.map((x) => x.sessions.slice().sort().join(','));
+    expect(sets).toContain('a,b');
+    expect(sets).toContain('c,d');
+    expect(sets.some((x) => x.includes('g') || x.includes('e') || x.includes('f'))).toBe(false);
+    expect(g.find((x) => x.sessions.includes('a')).why.files).toEqual(['/w/src/rate.ts']);
+  });
+  it('never re-suggests a dismissed group or one already confirmed', () => {
+    const g = suggestObjectives(sessions, { now });
+    const ab = g.find((x) => x.sessions.includes('a'));
+    const cd = g.find((x) => x.sessions.includes('c'));
+    const again = suggestObjectives(sessions, { now, known: [{ id: ab.id, state: 'dismissed' }, { id: cd.id, state: 'confirmed', sessions: cd.sessions }] });
+    expect(again).toEqual([]);
+  });
+});

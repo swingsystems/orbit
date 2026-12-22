@@ -119,6 +119,7 @@ export interface Decision { id: string; text: string; sources: (Source & { key: 
 export interface DiffLine { t: ' ' | '-' | '+'; a?: number; b?: number; s: string }
 export interface Compare { path: string; from: { label: string; at: number; text?: string; error?: string }; to: { label: string; at: number | null; text?: string; error?: string }; diff: { tooBig: boolean; hunks: { lines: DiffLine[] }[]; added: number; removed: number } | null; accepted: { version: number | 'now'; at: number } | null }
 export interface Overlap { file: string; cwd: string | null; live: number; sessions: { key: string; title: string; live: boolean; lastActiveAt: number }[] }
+export interface Objective { id: string; name: string; sessions: string[]; why?: { files: string[]; words: string[] }; lastAt?: number; at?: number }
 export interface FileVersion { path: string; version: number; backup: string; at: number; messageId: string | null; available: boolean }
 export interface ContinueOption { id: 'running' | 'resume' | 'note' | 'new'; available: boolean; label: string; evidence: string[]; unavailable?: string | null; sessionKey?: string; noteId?: string; title?: string }
 export interface ProjectDetail {
@@ -211,6 +212,8 @@ export const api = {
   compare: (key: string, path: string, version: number) => req<Compare>('GET', `/api/v2/session/compare?key=${encodeURIComponent(key)}&path=${encodeURIComponent(path)}&version=${version}`),
   acceptVersion: (key: string, path: string, version: number | 'now' | null) => req<{ ok: boolean }>('POST', '/api/v2/versions/accept', { key, path, version }),
   overlaps: (cwd?: string) => req<{ overlaps: Overlap[] }>('GET', `/api/v2/overlaps${cwd ? `?cwd=${encodeURIComponent(cwd)}` : ''}`),
+  objectives: (cwd: string) => req<{ suggested: Objective[]; confirmed: Objective[] }>('GET', `/api/v2/project/objectives?cwd=${encodeURIComponent(cwd)}`),
+  setObjective: (b: { action: 'confirm' | 'dismiss' | 'rename' | 'delete'; id: string; cwd: string; name?: string; sessions?: string[] }) => req<{ ok: boolean }>('POST', '/api/v2/objectives', b),
   privacy: () => req<{ exclusions: { cwd: string; at: number }[] }>('GET', '/api/v2/privacy'),
   setPrivacy: (cwd: string, excluded: boolean) => req<{ exclusions: { cwd: string; at: number }[] }>('POST', '/api/v2/privacy', { cwd, excluded }),
   forgetArchive: (b: { keys: string[] } | { project: string }) => req<{ sessions: number; files: number; bytes: number }>('POST', '/api/v2/archive/forget', { ...b, confirm: true }),

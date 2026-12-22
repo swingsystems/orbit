@@ -23,6 +23,7 @@ const VIEWS = [
   { name: 'now', go: async (p) => nav(p, 'Now') },
   { name: 'projects-list', go: async (p) => nav(p, 'Projects') },
   { name: 'project-overview', go: async (p) => openProj(p, 'acme-api') },
+  { name: 'project-objective', go: async (p) => { await openProj(p, 'acme-api'); await p.locator('.obj.suggested').first().scrollIntoViewIfNeeded(); } },
   { name: 'project-conversations', go: async (p) => { await openProj(p, 'acme-api'); await projTab(p, 'Sessions'); } },
   { name: 'project-outputs', go: async (p) => { await openProj(p, 'acme-api'); await projTab(p, 'Files'); } },
   { name: 'project-knowledge', go: async (p) => { await openProj(p, 'acme-api'); await projTab(p, 'Memory'); } },
