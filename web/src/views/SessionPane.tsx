@@ -5,6 +5,7 @@ import { Highlight } from '../components/Highlight';
 import { SummaryCard } from '../components/Summaries';
 import { ArchivedBanner } from '../components/Archive';
 import { md } from '../md';
+import { ReplyBox } from '../components/ReplyBox';
 
 type Mode = 'conversation' | 'prompts' | 'files';
 
@@ -101,6 +102,7 @@ export function SessionPane({ d, err, initialFind }: { d: SessionDetail | null; 
           ) : <p className="dim">{d.transcript ? 'Claude did not edit files in this session.' : 'File history went with the transcript.'}</p>
         )}
       </div>
+      <ReplyBox sessionKey={d.key} />
     </div>
   );
 }

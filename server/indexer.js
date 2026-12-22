@@ -6,6 +6,7 @@ import { listTranscriptFiles, summarizeTranscript, originFromEntrypoint, decodeP
 import { readLive } from './sources/live.js';
 import { readDesktopSessions } from './sources/desktop.js';
 import { checkCompat } from './compat.js';
+import { withProvider } from './providers.js';
 
 const DAY = 86400000;
 const CACHE_VERSION = 3;
@@ -233,8 +234,8 @@ function mergeTranscript(s, t) {
   if (t.entrypoint) s.origin = originFromEntrypoint(t.entrypoint);
 }
 
-/** List payload: drop heavy fields. */
+/** List payload: drop heavy fields; say which provider it is and what Orbit can do with it. */
 function light(s) {
   const { filesTouched, configDir, promptLog, ...rest } = s;
-  return { ...rest, transcript: !!s.transcript, filesTouchedCount: filesTouched.length };
+  return withProvider({ ...rest, transcript: !!s.transcript, filesTouchedCount: filesTouched.length });
 }

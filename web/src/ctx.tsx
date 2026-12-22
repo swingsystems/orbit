@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react';
-import type { Handoff, HandoffState, IndexData, Project, Session, SummaryStatus, TermInfo } from './api';
+import type { Handoff, HandoffState, IndexData, Project, Session, SummaryStatus, TermInfo, api } from './api';
 
 export type Page = 'board' | 'workspace' | 'timeline' | 'search' | 'handoffs' | 'agents' | 'memory' | 'toolkit';
 export type Tab = { type: 'session'; key: string } | { type: 'term'; id: string } | { type: 'project'; cwd: string };
@@ -42,6 +42,10 @@ export interface Orbit {
   openArchive: () => void;
   openMachines: () => void;
   attachJob: (id: string, title?: string) => void;
+  /** Open a terminal without leaving the current page (Home starts agents this way). */
+  openTermHere: (body: Parameters<typeof api.openTerminal>[0], sessionKey?: string) => Promise<TermInfo | null>;
+  /** The Orbit terminal a live session is running in, if Orbit started or resumed it. */
+  termOf: (s: Session) => TermInfo | undefined;
   cloud: (b: { action: 'new' | 'attach' | 'teleport'; ref?: string; prompt?: string; cwd?: string | null }) => void;
   restore: (s: Session) => Promise<void>;
   reload: () => Promise<void>;

@@ -7,9 +7,10 @@ const SKIP = /^\{"type":"(api-request|api-request-blob|api-request-shape|file-hi
 
 /**
  * Stream a JSONL file, calling fn(record) per complete, parseable line.
+ * `only`: a regex a raw line must match before it is parsed (fast path for one record type).
  * Partial trailing lines (file being written) and malformed lines are skipped, never thrown.
  */
-export async function eachLine(file, fn, { skipHeavy = true } = {}) {
+export async function eachLine(file, fn, { skipHeavy = true, only = null } = {}) {
   let stream;
   try {
     stream = fs.createReadStream(file);
@@ -25,7 +26,7 @@ export async function eachLine(file, fn, { skipHeavy = true } = {}) {
   try {
     for await (const line of rl) {
       if (!line || line[0] !== '{') continue;
-      if (skipHeavy && SKIP.test(line)) continue;
+      if (only ? !only.test(line) : skipHeavy && SKIP.test(line)) continue;
       let rec;
       try { rec = JSON.parse(line); } catch { continue; }
       if (fn(rec) === false) break;

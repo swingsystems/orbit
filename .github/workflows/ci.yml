@@ -16,7 +16,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-        node: [20, 22]
+        node: [22, 24]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -44,3 +44,26 @@ jobs:
           grep -q "Orbit is running" orbit.log
           code=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:4790/api/index)
           test "$code" = "401"
+
+  ui-audit:
+    name: UI audit (every page, light and dark, three sizes)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install
+        run: npm ci
+      - name: Build UI
+        run: npm run build
+      - name: Audit
+        run: npm run audit:ui -- ui-audit --strict
+      - name: Keep screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-audit
+          path: ui-audit/
+          retention-days: 7

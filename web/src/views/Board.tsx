@@ -12,7 +12,7 @@ import { MachinesStrip } from '../components/Machines';
 type Sort = 'recent' | 'active' | 'cost' | 'name';
 const WEEK = 7 * 86400000;
 
-export function Board() {
+export function Board({ onNew }: { onNew?: () => void } = {}) {
   const o = useOrbit();
   const { data } = o;
   const [sort, setSort] = useState<Sort>('recent');
@@ -150,6 +150,7 @@ export function Board() {
           <button className="ghost more" onClick={() => setShowAll(true)}>Show all {projects.length} projects</button>
         )}
       </section>
+      {onNew && <p className="board-switch"><button className="linkish" onClick={onNew}>Switch to the new front page</button></p>}
     </div>
   );
 }

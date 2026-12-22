@@ -10,12 +10,12 @@ import open from 'open';
 import { Auth } from './auth.js';
 import { Indexer } from './indexer.js';
 import { TermManager, ptyAvailable, ptyLoadError, which } from './pty.js';
-import { loadTranscriptEvents } from './sources/transcripts.js';
+import { loadFileVersions, loadTranscriptEvents } from './sources/transcripts.js';
 import { HandoffIndex } from './handoffIndex.js';
 import { SearchIndex } from './search.js';
 import { Summarizer } from './summarize.js';
 import { readHandoffContent } from './sources/handoffs.js';
-import { claudeDirs } from './config.js';
+import { claudeDirs, orbitDir } from './config.js';
 import { readAccount } from './sources/account.js';
 import { readToolkit, McpStatus } from './sources/toolkit.js';
 import { Archive } from './archive.js';
@@ -24,6 +24,8 @@ import { readJobs, runClaude, JobStatus, JOB_ID } from './sources/jobs.js';
 import { readMemory, readMemoryFile, memoryMeta } from './sources/memory.js';
 import { Remotes } from './remote.js';
 import { readConfig, writeConfig } from './sources/handoffs.js';
+import { withProvider, capabilitiesOf } from './providers.js';
+import { Workbook } from './store.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const webDir = path.join(here, '..', 'dist', 'web');
@@ -33,6 +35,8 @@ const ARCHIVE_MS = 10 * 60 * 1000;
 export async function startServer({ port = 4777, openBrowser = true } = {}) {
   const auth = new Auth();
   const archive = new Archive();
+  // Orbit's own record of what the user tells it (accepted, reviewed, decisions…). Used from 2.0 Phase 1.
+  const workbook = new Workbook(path.join(orbitDir, 'workbook'));
   const indexer = new Indexer(archive);
   const remotes = new Remotes();
   /** A session from this computer or from a remote machine. */
@@ -99,7 +103,17 @@ export async function startServer({ port = 4777, openBrowser = true } = {}) {
     }
     const events = s.transcript ? await loadTranscriptEvents(s.transcript) : null;
     const { configDir, ...rest } = s;
-    return { ...rest, transcript: !!s.transcript, transcriptPath: s.transcript, events, summary: summaries.get(s) };
+    return { ...withProvider(rest), transcript: !!s.transcript, transcriptPath: s.transcript, events, summary: summaries.get(s) };
+  });
+
+  // ---- 2.0 read-only additions (existing /api routes stay unchanged) ----------------
+  // Earlier versions of files Claude edited in a session, from Claude Code's file history (index only).
+  app.get('/api/v2/session/versions', async (req, reply) => {
+    const s = getSession(req.query.key);
+    if (!s) return reply.code(404).send({ error: 'Session not found' });
+    if (s.machine || !s.transcript || !capabilitiesOf(s).versions) return { versions: [] };
+    const claudeDir = s.configDir || path.resolve(path.dirname(s.transcript), '..', '..');
+    return { versions: await loadFileVersions(s.transcript, { sessionId: s.id, claudeDir }) };
   });
 
   // ---- export a session as a handoff note -----------------------------------------
@@ -278,6 +292,8 @@ export async function startServer({ port = 4777, openBrowser = true } = {}) {
     try {
       if (mode === 'resume') {
         const s = getSession(key);
+        // Two Claude processes writing one session corrupts it: never resume one that is still running.
+        if (s && s.live) return reply.code(409).send({ error: 'This session is still running in another terminal. Answer it there, or wait until it ends.' });
         if (s && s.machine) {
           if (!s.resumable) return reply.code(400).send({ error: 'This session cannot be resumed.' });
           return terms.create({ mode: 'ssh', args: remotes.resumeArgs(s), title: `${s.machine} · ${shortTitle(s)}` });
@@ -328,6 +344,29 @@ export async function startServer({ port = 4777, openBrowser = true } = {}) {
   });
 
   app.delete('/api/terminals/:id', async (req) => { terms.close(req.params.id); return { ok: true }; });
+
+  // Reply box: the user's own words, sent to an agent running in one of Orbit's terminals.
+  app.post('/api/terminals/:id/reply', async (req, reply) => {
+    const t = terms.get(req.params.id);
+    if (!t) return reply.code(404).send({ error: 'That agent is not running in Orbit.' });
+    const { text, key } = req.body || {};
+    try {
+      if (typeof key === 'string') {
+        if (!/^([1-9]|escape)$/.test(key)) return reply.code(400).send({ error: 'Unknown key' });
+        t.key(key);
+      } else {
+        if (typeof text !== 'string' || !text.trim() || text.length > 20000) return reply.code(400).send({ error: 'Write a reply first (up to 20,000 characters).' });
+        t.reply(text.replace(/\x1b/g, ''));
+      }
+    } catch (e) { return reply.code(409).send({ error: e.message }); }
+    return { ok: true };
+  });
+  // The visible end of the terminal as plain text (used to spot "Do you want to proceed?" choices).
+  app.get('/api/terminals/:id/screen', async (req, reply) => {
+    const t = terms.get(req.params.id);
+    if (!t) return reply.code(404).send({ error: 'That agent is not running in Orbit.' });
+    return { text: t.screen(), exited: t.exited };
+  });
 
   app.get('/ws/term/:id', { websocket: true }, (socket, req) => {
     const t = terms.get(req.params.id);
@@ -393,7 +432,7 @@ export async function startServer({ port = 4777, openBrowser = true } = {}) {
 function mergeRemote(state, remotes) {
   const rs = remotes.sessions();
   if (!rs.length) return {};
-  const sessions = [...state.sessions, ...rs].sort((a, b) => (b.live ? 1 : 0) - (a.live ? 1 : 0) || b.lastActiveAt - a.lastActiveAt);
+  const sessions = [...state.sessions, ...rs.map(withProvider)].sort((a, b) => (b.live ? 1 : 0) - (a.live ? 1 : 0) || b.lastActiveAt - a.lastActiveAt);
   return { sessions, projects: [...state.projects, ...remotes.projects()] };
 }
 

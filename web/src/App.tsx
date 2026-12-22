@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, type Handoff, type HandoffState, type IndexData, type Project, type Session, type SummaryStatus, type TermInfo } from './api';
-import { SummariesPanel, Sparkle } from './components/Summaries';
+import { SummariesPanel } from './components/Summaries';
 import { AccountChip } from './components/AccountChip';
 import { ArchivePanel } from './components/Archive';
 import { OrbitCtx, sameTab, type Orbit, type Page, type Tab } from './ctx';
 import { Board } from './views/Board';
+import { Home } from './views/Home';
+import { LibraryNav, LIBRARY } from './components/LibraryNav';
 import { Workspace } from './views/Workspace';
 import { Timeline } from './views/Timeline';
 import { Handoffs } from './views/Handoffs';
@@ -33,6 +35,10 @@ export default function App() {
   const [treeFilter, setTreeFilter] = useState('');
   const [projectFocus, setProjectFocus] = useState<string | null>(null);
   const [theme, setTheme] = useState<'dark' | 'light'>(() => (ls('orbit.theme') as 'dark' | 'light') || 'dark');
+  const [boardStyle, setBoardStyle] = useState<'home' | 'classic'>(() => (ls('orbit.board') === 'classic' ? 'classic' : 'home'));
+  const pickBoard = (b: 'home' | 'classic') => { setBoardStyle(b); lsSet('orbit.board', b); };
+  const [menu, setMenu] = useState(false);
+  const lastLib = useRef<Page>('search');
   const [notify, setNotify] = useState(() => ls('orbit.notify') === '1' && typeof Notification !== 'undefined' && Notification.permission === 'granted');
   const prevStatus = useRef<Record<string, string>>({});
   const [handoffs, setHandoffs] = useState<HandoffState | null>(null);
@@ -50,7 +56,7 @@ export default function App() {
   }, [refreshSummaries, sumBusy]);
 
   useEffect(() => { document.documentElement.dataset.theme = theme; lsSet('orbit.theme', theme); }, [theme]);
-  useEffect(() => { lsSet('orbit.page', page); }, [page]);
+  useEffect(() => { lsSet('orbit.page', page); if (LIBRARY.includes(page)) lastLib.current = page; }, [page]);
 
   const flash = useCallback((m: string) => { setToast(m); window.setTimeout(() => setToast(null), 3000); }, []);
 
@@ -185,6 +191,16 @@ export default function App() {
     openArchive: () => setArchPanel(true),
     openMachines: () => setMachPanel(true),
     attachJob: (id, title) => openTerm({ mode: 'attach', id, prompt: title }),
+    openTermHere: async (body, sessionKey) => {
+      try {
+        const t = await api.openTerminal(body);
+        setTerms((x) => [...x, t]);
+        setTabs((x) => [...x, { type: 'term', id: t.id }]);
+        if (sessionKey) setTermSession((x) => ({ ...x, [t.id]: sessionKey }));
+        return t;
+      } catch (e) { flash((e as Error).message); return null; }
+    },
+    termOf: (s) => terms.find((t) => !t.exited && (termSession[t.id] === s.key || (!!t.pid && !!s.live && t.pid === s.live.pid))),
     cloud: (b) => openTerm({ mode: 'cloud', ...b }),
     reload: async () => { await load(); },
     restore: async (s) => {
@@ -204,45 +220,58 @@ export default function App() {
           <button className="brand" onClick={() => setPage('board')} aria-label="Orbit home">
             <span className="brand-mark" aria-hidden /><span>orbit</span>
           </button>
-          <nav className="pages" role="tablist">
-            {(['board', 'workspace', 'timeline', 'search', 'handoffs', 'agents', 'memory', 'toolkit'] as Page[]).map((p) => (
-              <button key={p} role="tab" aria-selected={page === p} className={page === p ? 'on' : ''} onClick={() => setPage(p)}>
-                {p === 'board' ? 'Board' : p === 'workspace' ? `Workspace${tabs.length ? ` · ${tabs.length}` : ''}` : p === 'timeline' ? 'Timeline' : p === 'search' ? 'Search' : p === 'toolkit' ? 'Toolkit' : p === 'agents' ? 'Agents' : p === 'memory' ? 'Memory' : 'Handoffs'}
-              </button>
-            ))}
+          <nav className="pages" role="tablist" aria-label="Places">
+            <button role="tab" aria-selected={page === 'board'} className={page === 'board' ? 'on' : ''} onClick={() => setPage('board')}>Home</button>
+            <button role="tab" aria-selected={page === 'workspace'} className={page === 'workspace' ? 'on' : ''} onClick={() => setPage('workspace')}>Work{tabs.length ? <span className="navcount"> {tabs.length}</span> : null}</button>
+            <button role="tab" aria-selected={LIBRARY.includes(page)} className={LIBRARY.includes(page) ? 'on' : ''} onClick={() => setPage(LIBRARY.includes(page) ? page : lastLib.current)}>Library</button>
           </nav>
           <button className="searchbox" onClick={() => setPalette(true)}>
-            <span>Search sessions, folders, prompts</span><kbd>⌘K</kbd>
+            <span>Find anything</span><kbd>⌘K</kbd>
           </button>
           <div className="top-right">
-            {data.account && <AccountChip a={data.account} />}
             {data.demo && <span className="demochip" title="Orbit is showing generated sample data, not your sessions">Demo data</span>}
-            <button className={`livechip ${live.length ? 'on' : ''}`} onClick={() => setPage('board')} title="Sessions running now">
-              <span className={`dot ${live.length ? 'busy' : 'ended'}`} /> {live.length} live{waiting ? <b> · {waiting} waiting</b> : null}
+            <button className={`livechip ${live.length ? 'on' : ''}`} onClick={() => setPage('board')} title="Agents running now">
+              <span className={`dot ${live.length ? 'busy' : 'ended'}`} /> {live.length} running{waiting ? <b> · {waiting} waiting for you</b> : null}
             </button>
-            <button className={`iconbtn sumbtn ${sumBusy ? 'busy' : ''}`} onClick={() => setSumPanel({})}
-              title={sumBusy ? `Summarizing · ${summaries!.batch.done} of ${summaries!.batch.total} done` : 'Session summaries'} aria-label="Session summaries">
-              <Sparkle size={16} />{sumBusy && <i className="sumbtn-n">{summaries!.pending.length}</i>}
-            </button>
-            <button className={`iconbtn ${notify ? 'on' : ''}`} onClick={toggleNotify} title={notify ? 'Notifications on' : 'Notify me when a session is waiting'} aria-pressed={notify}>
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9" /><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" /></svg>
-            </button>
-            <button className="iconbtn" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} title="Switch theme" aria-label="Switch theme">
-              {theme === 'dark'
-                ? <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></svg>
-                : <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" /></svg>}
-            </button>
+            <div className="gear">
+              <button className={`iconbtn ${sumBusy ? 'busy' : ''}`} onClick={() => setMenu((v) => !v)} aria-haspopup="menu" aria-expanded={menu} aria-label="Settings" title="Settings">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" /></svg>
+                {sumBusy && <i className="sumbtn-n">{summaries!.pending.length}</i>}
+              </button>
+              {menu && (
+                <>
+                  <div className="gear-veil" onClick={() => setMenu(false)} />
+                  <div className="gear-menu" role="menu" onClick={() => setMenu(false)}>
+                    {data.account && <div className="gear-acct"><AccountChip a={data.account} /></div>}
+                    <button role="menuitem" onClick={() => setSumPanel({})}>Summaries{sumBusy ? ` · ${summaries!.batch.done} of ${summaries!.batch.total}` : ''}</button>
+                    <button role="menuitem" onClick={toggleNotify}>{notify ? 'Turn off notifications' : 'Notify me when an agent is waiting'}</button>
+                    <button role="menuitem" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? 'Light theme' : 'Dark theme'}</button>
+                    <hr />
+                    <button role="menuitem" onClick={() => setArchPanel(true)}>Archive and restore</button>
+                    <button role="menuitem" onClick={() => setMachPanel(true)}>Other computers</button>
+                    <button role="menuitem" onClick={() => { setPage('board'); pickBoard(boardStyle === 'home' ? 'classic' : 'home'); }}>{boardStyle === 'home' ? 'Use the classic board' : 'Use the new Home'}</button>
+                  </div>
+                </>
+              )}
+            </div>
           </div>
         </header>
 
         <main className="page">
-          {page === 'board' && <Board />}
-          {page === 'timeline' && <Timeline />}
-          {page === 'search' && <Search />}
-          {page === 'handoffs' && <Handoffs />}
-          {page === 'agents' && <Agents />}
-          {page === 'memory' && <Memory />}
-          {page === 'toolkit' && <Toolkit />}
+          {page === 'board' && (boardStyle === 'home' ? <Home /> : <Board onNew={() => pickBoard('home')} />)}
+          {LIBRARY.includes(page) && (
+            <div className="lib">
+              <LibraryNav page={page} onArchive={() => setArchPanel(true)} />
+              <div className="lib-body">
+                {page === 'timeline' && <Timeline />}
+                {page === 'search' && <Search />}
+                {page === 'handoffs' && <Handoffs />}
+                {page === 'agents' && <Agents />}
+                {page === 'memory' && <Memory />}
+                {page === 'toolkit' && <Toolkit />}
+              </div>
+            </div>
+          )}
           {/* Workspace stays mounted so terminals keep their screen while you look elsewhere. */}
           <div className="page-ws" hidden={page !== 'workspace'}><Workspace /></div>
         </main>

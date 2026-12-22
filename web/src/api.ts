@@ -108,7 +108,7 @@ export interface SearchGroup {
   count: number; score: number; lastTs: number; hits: { kind: HitKind; ts: number; text: string }[];
 }
 export interface SearchResult { groups: SearchGroup[]; total: number; matches: number; terms: string[]; ms: number; docs: number; chars: number; indexing: boolean }
-export interface TermInfo { id: string; title: string; cwd: string; exited: boolean; createdAt: number }
+export interface TermInfo { id: string; title: string; cwd: string; exited: boolean; createdAt: number; pid?: number | null }
 
 async function req<T>(method: string, url: string, body?: unknown): Promise<T> {
   const res = await fetch(url, {
@@ -126,6 +126,8 @@ export const api = {
   index: () => req<IndexData>('GET', '/api/index'),
   session: (key: string) => req<SessionDetail>('GET', `/api/session?key=${encodeURIComponent(key)}`),
   terminals: () => req<TermInfo[]>('GET', '/api/terminals'),
+  replyTerm: (id: string, b: { text: string } | { key: string }) => req<{ ok: boolean }>('POST', `/api/terminals/${encodeURIComponent(id)}/reply`, b),
+  termScreen: (id: string) => req<{ text: string; exited: boolean }>('GET', `/api/terminals/${encodeURIComponent(id)}/screen`),
   openTerminal: (b: { mode: 'resume' | 'new' | 'shell' | 'handoff' | 'attach' | 'cloud'; key?: string; cwd?: string | null; prompt?: string; id?: string; action?: 'new' | 'attach' | 'teleport'; ref?: string }) => req<TermInfo>('POST', '/api/terminals', b),
   closeTerminal: (id: string) => req('DELETE', `/api/terminals/${id}`),
   reveal: (path: string) => req('POST', '/api/reveal', { path }),

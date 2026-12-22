@@ -133,16 +133,42 @@ export async function loadTranscriptEvents(file, { maxEvents = 3000 } = {}) {
       if (b.type === 'text') {
         const text = r.type === 'user' ? cleanPrompt(b.text) : b.text;
         if (!text || r.isMeta) continue;
-        events.push({ kind: r.type, ts, text: truncate(text, 20000) });
+        events.push({ seq: events.length, uuid: r.uuid || null, kind: r.type, ts, text: truncate(text, 20000) });
       } else if (b.type === 'tool_use') {
-        events.push({ kind: 'tool_use', ts, name: b.name, input: truncate(JSON.stringify(b.input ?? {}, null, 2), 4000) });
+        events.push({ seq: events.length, uuid: r.uuid || null, kind: 'tool_use', ts, name: b.name, input: truncate(JSON.stringify(b.input ?? {}, null, 2), 4000) });
       } else if (b.type === 'tool_result') {
         const c = typeof b.content === 'string' ? b.content : contentText(b.content);
-        events.push({ kind: 'tool_result', ts, error: !!b.is_error, text: truncate(c || '', 4000) });
+        events.push({ seq: events.length, uuid: r.uuid || null, kind: 'tool_result', ts, error: !!b.is_error, text: truncate(c || '', 4000) });
       }
     }
   });
   return events;
+}
+
+/**
+ * Earlier versions of files Claude edited in this session, from Claude Code's file history.
+ * Transcripts carry `file-history-snapshot` records mapping each tracked file to a stored backup
+ * (`<claudeDir>/file-history/<sessionId>/<backupFileName>`). Index only: paths, versions, times and
+ * whether the backup still exists. File contents are read on demand, never copied.
+ */
+export async function loadFileVersions(file, { sessionId, claudeDir } = {}) {
+  const seen = new Map();
+  await eachLine(file, (r) => {
+    const backups = r.snapshot && r.snapshot.trackedFileBackups;
+    if (!backups || typeof backups !== 'object') return;
+    for (const [p, b] of Object.entries(backups)) {
+      if (!b || typeof b.backupFileName !== 'string' || !/^[\w.@-]+$/.test(b.backupFileName)) continue;
+      const k = `${p}\0${b.version}`;
+      if (seen.has(k)) continue;
+      const stored = claudeDir && sessionId ? path.join(claudeDir, 'file-history', sessionId, b.backupFileName) : null;
+      seen.set(k, {
+        path: p, version: Number(b.version) || 0, backup: b.backupFileName,
+        at: b.backupTime ? Date.parse(b.backupTime) : 0, messageId: r.messageId || null,
+        available: !!(stored && statSafe(stored)),
+      });
+    }
+  }, { only: /^\{"type":"file-history-snapshot"/ });
+  return [...seen.values()].sort((a, b) => a.path.localeCompare(b.path) || a.version - b.version);
 }
 
 /** What search needs from a transcript: your prompts and Claude's replies (no tool output), in order. */

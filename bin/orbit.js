@@ -2,6 +2,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+// Orbit needs a supported Node.js (20 reached end of life in April 2026). Say so plainly instead of failing later.
+const major = Number(process.versions.node.split('.')[0]);
+if (major < 22) {
+  console.error(`Orbit needs Node.js 22 or newer. You have ${process.versions.node}.\nInstall the current LTS from https://nodejs.org, then run Orbit again.`);
+  process.exit(1);
+}
+
 const args = process.argv.slice(2);
 const flag = (n) => args.includes(n);
 const portArg = args.find((a) => a.startsWith('--port='));
