@@ -16,8 +16,10 @@ import { Agents } from './views/Agents';
 import { Memory } from './views/Memory';
 import { MachinesPanel } from './components/Machines';
 import { Palette } from './components/Palette';
-import { guessHome } from './util';
+import { avatarColor, guessHome, initials } from './util';
 import { UsageMeter } from './components/UsageMeter';
+import { ProjectsList } from './views/Projects';
+import { ProjectPage } from './views/Project';
 
 const POLL_MS = 4000;
 
@@ -47,6 +49,7 @@ export default function App() {
   const [boardStyle, setBoardStyle] = useState<'home' | 'classic'>(() => (ls('orbit.board') === 'classic' ? 'classic' : 'home'));
   const pickBoard = (b: 'home' | 'classic') => { setBoardStyle(b); lsSet('orbit.board', b); };
   const [menu, setMenu] = useState(false);
+  const [projView, setProjView] = useState<{ mode: 'list' | 'project' | 'work'; cwd: string | null }>({ mode: 'list', cwd: null });
   const [bgWaiting, setBgWaiting] = useState(0);
   useEffect(() => {
     const load = () => api.jobs().then((r) => setBgWaiting(r.jobs.filter((j) => (j.live ?? j.state) === 'blocked' && Date.now() - new Date(j.updatedAt).getTime() < 7 * 864e5).length)).catch(() => {});
@@ -112,6 +115,7 @@ export default function App() {
     setTabs((x) => (x.some((y) => sameTab(y, t)) ? x : [...x, t]));
     setActiveTab(t);
     setPage('workspace');
+    setProjView((v) => ({ ...v, mode: 'work' }));
   }, []);
 
   const closeTab = useCallback(async (t: Tab) => {
@@ -138,8 +142,9 @@ export default function App() {
     const cwd = typeof p === 'string' ? p : p?.cwd;
     if (!cwd) return;
     setProjectFocus(cwd);
-    focusTab({ type: 'project', cwd });
-  }, [focusTab]);
+    setProjView({ mode: 'project', cwd });
+    setPage('workspace');
+  }, []);
 
   const openTerm = useCallback(async (body: Parameters<typeof api.openTerminal>[0], sessionKey?: string) => {
     try {
@@ -183,6 +188,10 @@ export default function App() {
   if (!data) return <div className="boot"><div className="spinner big" aria-label="Loading" /></div>;
 
   const canTerm = data.terminal.available;
+  // Breadcrumb: which project the current Projects view belongs to.
+  const activeKey = activeTab?.type === 'session' ? activeTab.key : activeTab?.type === 'term' ? termSession[activeTab.id] : undefined;
+  const crumbCwd = projView.mode === 'project' ? projView.cwd : projView.mode === 'work' ? (data.sessions.find((x) => x.key === activeKey)?.cwd ?? (activeTab?.type === 'term' ? terms.find((t) => t.id === activeTab.id)?.cwd : null) ?? projView.cwd) : null;
+  const crumbProject = crumbCwd ? data.projects.find((p) => p.cwd === crumbCwd) ?? null : null;
   const live = data.sessions.filter((s) => s.live);
   // Same count as the Now page: waiting sessions plus background agents parked for under a week.
   const waiting = live.filter((s) => s.live!.status !== 'busy').length + bgWaiting;
@@ -190,6 +199,7 @@ export default function App() {
   const ctx: Orbit = {
     data, home, page, setPage, terms, termSession, tabs, activeTab,
     openSession, openProject, focusTab, closeTab, sessionFind, searchQuery, setSearchQuery,
+    projView, showProjects: () => { setProjView({ mode: 'list', cwd: null }); setPage('workspace'); },
     resume: (s) => openTerm({ mode: 'resume', key: s.key }, s.key),
     newHere: (cwd, prompt) => openTerm({ mode: 'new', cwd, prompt }),
     shellHere: (cwd) => openTerm({ mode: 'shell', cwd }),
@@ -248,7 +258,7 @@ export default function App() {
               <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden><circle cx="8" cy="8" r="5.5" /><path d="M8 5v3l2 1.5" /></svg>Now
               {waiting > 0 && <span className="side-count" title={`${waiting} waiting for you`}>{waiting}</span>}
             </button>
-            <button className={page === 'workspace' ? 'on' : ''} aria-current={page === 'workspace' ? 'page' : undefined} onClick={() => setPage('workspace')}>
+            <button className={page === 'workspace' ? 'on' : ''} aria-current={page === 'workspace' ? 'page' : undefined} onClick={() => { if (page === 'workspace') setProjView({ mode: 'list', cwd: null }); setPage('workspace'); }}>
               <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden><rect x="2" y="3" width="12" height="10" rx="2" /><path d="M2 6.5h12" /></svg>Projects
               {tabs.length > 0 && <span className="side-sub" title="Open tabs">{tabs.length}</span>}
             </button>
@@ -287,7 +297,13 @@ export default function App() {
 
         <div className="main">
           <header className="mainbar">
-            <h1 className="mainbar-t">{page === 'board' ? 'Now' : page === 'workspace' ? 'Projects' : 'History'}</h1>
+            {page === 'workspace' ? (
+              <nav className="crumbs" aria-label="Breadcrumb">
+                <button className={projView.mode === 'list' ? 'here' : ''} onClick={() => setProjView({ mode: 'list', cwd: null })}>Projects</button>
+                {crumbProject && <><span aria-hidden>›</span><button className={projView.mode === 'project' ? 'here' : ''} onClick={() => openProject(crumbProject.cwd)}>{crumbProject.name}</button></>}
+                {projView.mode === 'work' && <><span aria-hidden>›</span><span className="here">{activeTab?.type === 'term' ? 'Terminal' : 'Session'}</span></>}
+              </nav>
+            ) : <h1 className="mainbar-t">{page === 'board' ? 'Now' : 'History'}</h1>}
             <span className="grow" />
             {data.demo && <span className="demochip" title="Orbit is showing generated sample data, not your sessions">Demo data</span>}
             <span className={`livechip ${live.length ? 'on' : ''}`} title="Agents running now">
@@ -310,7 +326,9 @@ export default function App() {
             </div>
           )}
           {/* Workspace stays mounted so terminals keep their screen while you look elsewhere. */}
-          <div className="page-ws" hidden={page !== 'workspace'}><Workspace /></div>
+          {page === 'workspace' && projView.mode === 'list' && <ProjectsList />}
+          {page === 'workspace' && projView.mode === 'project' && projView.cwd && <ProjectPage cwd={projView.cwd} />}
+          <div className="page-ws" hidden={page !== 'workspace' || projView.mode !== 'work'}><Workspace /></div>
         </main>
         </div>
 
@@ -348,9 +366,6 @@ function PinnedProjects({ projects, onOpen }: { projects: Project[]; onOpen: (cw
     </div>
   );
 }
-const AV = ['#5eead4', '#fbbf24', '#a5b4fc', '#f9a8d4', '#86efac', '#fdba74', '#93c5fd'];
-export const avatarColor = (n: string) => AV[[...n].reduce((a, c) => a + c.charCodeAt(0), 0) % AV.length];
-export const initials = (n: string) => (n.match(/[A-Za-z0-9]+/g) ?? ['?']).slice(-2).map((w) => w[0]).join('').toLowerCase().slice(0, 2);
 
 function ls(k: string) { try { return localStorage.getItem(k); } catch { return null; } }
 function lsSet(k: string, v: string) { try { localStorage.setItem(k, v); } catch {} }

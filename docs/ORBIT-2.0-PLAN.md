@@ -1,6 +1,6 @@
 # Orbit 2.0: architecture, gap analysis and implementation plan
 
-Status: **approved 2026-12-21 (see section 8). Phases 0 and 1 done; Phase 2 next.**
+Status: **approved 2026-12-21 (see section 8). Phases 0, 1 and 2 done; Phase 3 next.**
 Inputs: the Orbit 2.0 product strategy (ChatGPT), the Orbit redesign brief, community research, and an audit of the current code.
 
 ---
@@ -277,6 +277,16 @@ Each phase is released only when its criteria pass: unit tests, the Playwright a
 - Continue offers "resume" only when the session is resumable and not running (test).
 - The brief preview equals the text actually sent (test).
 - Usability: identify a returning project's state in under 30 seconds (scripted review of 3 projects).
+
+**Status: done (2026-12-22).** Results:
+- Projects list: what each project is doing now or last achieved, waiting/working state, sessions, cost, last activity, pins (shared with the sidebar), projects idle 30+ days folded.
+- Project page with breadcrumb (Projects › project › Session): Continue, New session, Shell, Show in folder; tabs Overview (where this stands from the latest summary, labelled as reported, with source; still open; recent conversations; notes; activity), Conversations, Outputs (files Claude edited, by session), Knowledge (project rules, memory, notes and plans), Decisions (reported by summaries, with source session and date), More (tools, usage by model, folder).
+- Session workbench unchanged in capability, now one click from a project; new Changes tab lists Claude Code's saved versions per file (`/api/v2/session/versions`).
+- Continue with context (`server/continuation.js`): options running / resume / note / new with evidence and a recommendation; never offers to resume a running session; the editable brief is exactly what a new session receives.
+- `GET /api/v2/project` serves a project page in one request.
+- Fixes found by the audit: session tab row overflowing at laptop width; session view cut off on phones; reply button still teal (now ink); stray type sizes.
+- Checks: 65 unit tests (6 new), 31 end-to-end checks (12 new: parity of project actions, one-click session, running-session guard, brief sent verbatim via an intercepted request), strict audit on 126 screens, real-data run (28 projects).
+- Not measured: the "understand a project in under 30 seconds" target needs real users; the Context/Activity session tabs from the plan are covered by the existing summary card and tool-call toggle rather than new tabs.
 
 ### Phase 3: History, Settings, onboarding, privacy (1.0 release)
 

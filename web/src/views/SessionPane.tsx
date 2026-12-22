@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { SessionDetail } from '../api';
+import { api, type FileVersion, type SessionDetail } from '../api';
+import { useOrbit } from '../ctx';
 import { parseQuery, textMatches, when } from '../util';
 import { Highlight } from '../components/Highlight';
 import { SummaryCard } from '../components/Summaries';
@@ -7,7 +8,7 @@ import { ArchivedBanner } from '../components/Archive';
 import { md } from '../md';
 import { ReplyBox } from '../components/ReplyBox';
 
-type Mode = 'conversation' | 'prompts' | 'files';
+type Mode = 'conversation' | 'prompts' | 'files' | 'changes';
 
 /** Center-stage reader for one session: conversation, your prompts, files changed. */
 export function SessionPane({ d, err, initialFind }: { d: SessionDetail | null; err: string | null; initialFind?: string }) {
@@ -65,9 +66,10 @@ export function SessionPane({ d, err, initialFind }: { d: SessionDetail | null; 
           <button className={mode === 'conversation' ? 'on' : ''} disabled={!d.events?.length} onClick={() => setMode('conversation')}>Conversation{d.events ? ` · ${d.events.filter((e) => e.kind !== 'tool_result').length}` : ''}</button>
           <button className={mode === 'prompts' ? 'on' : ''} onClick={() => setMode('prompts')}>Your prompts · {prompts.length}</button>
           <button className={mode === 'files' ? 'on' : ''} onClick={() => setMode('files')}>Files · {d.filesTouched?.length ?? 0}</button>
+          {d.capabilities?.versions && <button className={mode === 'changes' ? 'on' : ''} onClick={() => setMode('changes')}>Changes</button>}
         </div>
         {mode === 'conversation' && <label className="check"><input type="checkbox" checked={tools} onChange={(e) => setTools(e.target.checked)} /> Show tool calls</label>}
-        {mode !== 'files' && (
+        {mode !== 'files' && mode !== 'changes' && (
           <span className="findbox">
             <input className="field small" placeholder={mode === 'prompts' ? 'Find in your prompts' : 'Find in conversation'} value={find} onChange={(e) => setFind(e.target.value)} />
             {filtering && <button className="ghost small" onClick={() => setFind('')} title="Show everything">Clear</button>}
@@ -96,6 +98,7 @@ export function SessionPane({ d, err, initialFind }: { d: SessionDetail | null; 
             <ol className="prompts">{prompts.map((p, i) => <li key={i}><time>{when(p.ts)}</time><div className="txt"><Highlight text={p.text} terms={fq.all} /></div></li>)}</ol>
           ) : <p className="dim">{filtering ? `No prompts match “${find}”.` : 'No prompts recorded.'}</p>
         )}
+        {mode === 'changes' && <Changes d={d} />}
         {mode === 'files' && (
           d.filesTouched?.length ? (
             <ul className="files mono">{d.filesTouched.map((f) => <li key={f}>{f}</li>)}</ul>
@@ -103,6 +106,36 @@ export function SessionPane({ d, err, initialFind }: { d: SessionDetail | null; 
         )}
       </div>
       <ReplyBox sessionKey={d.key} />
+    </div>
+  );
+}
+
+/** Earlier versions of each file Claude edited, as kept by Claude Code's file history. */
+function Changes({ d }: { d: SessionDetail }) {
+  const o = useOrbit();
+  const [v, setV] = useState<FileVersion[] | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => { setV(null); api.versions(d.key).then((r) => setV(r.versions)).catch((e) => setErr(e.message)); }, [d.key]);
+  const byFile = useMemo(() => {
+    const m = new Map<string, FileVersion[]>();
+    for (const x of v ?? []) { if (!m.has(x.path)) m.set(x.path, []); m.get(x.path)!.push(x); }
+    return [...m.entries()].sort((a, b) => Math.max(...b[1].map((x) => x.at)) - Math.max(...a[1].map((x) => x.at)));
+  }, [v]);
+  const rel = (f: string) => (d.cwd && (f.startsWith(d.cwd + '/') || f.startsWith(d.cwd + '\\')) ? f.slice(d.cwd.length + 1) : f);
+  if (err) return <p className="dim">{err}</p>;
+  if (!v) return <div className="spinner" />;
+  if (!byFile.length) return <p className="dim">Claude Code kept no earlier versions of files in this session.</p>;
+  return (
+    <div className="changes">
+      <p className="faint small">Before Claude edits a file, Claude Code keeps a copy. {byFile.length} file{byFile.length === 1 ? '' : 's'}, {v.length} saved version{v.length === 1 ? '' : 's'}.</p>
+      {byFile.map(([path, vs]) => (
+        <div key={path} className="chg-file">
+          <div className="chg-head"><b>{rel(path)}</b><button className="small ghost" onClick={() => o.reveal(path)}>Show file</button></div>
+          <ol className="chg-vers">
+            {vs.map((x) => <li key={x.version}><span>Version {x.version}</span><span className="faint">{x.at ? when(x.at) : ''}</span>{!x.available && <span className="faint">copy no longer on disk</span>}</li>)}
+          </ol>
+        </div>
+      ))}
     </div>
   );
 }

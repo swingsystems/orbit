@@ -89,6 +89,45 @@ try {
     check(await page.evaluate(() => document.documentElement.dataset.theme) === scheme, `follows a ${scheme} system setting`);
   }
 
+  // Phase 2: projects, project pages, continue with context.
+  await page.locator('.side-nav button', { hasText: 'Projects' }).click(); await page.waitForTimeout(600);
+  const rowsP = await page.locator('.prow').count();
+  check(rowsP >= 3, `Projects lists projects (${rowsP})`);
+  await page.locator('.prow-main', { hasText: 'acme-api' }).first().click(); await page.waitForTimeout(1200);
+  const tabsP = (await page.locator('.proj-tabs button').allInnerTexts()).map((t) => t.replace(/\s*\d+$/, '').trim());
+  check(tabsP.join('|') === 'Overview|Conversations|Outputs|Knowledge|Decisions|More', `project tabs: ${tabsP.join(', ')}`);
+  check(await page.locator('.crumbs').innerText().then((t) => /Projects\s*›\s*acme-api/.test(t)), 'breadcrumb shows Projects › acme-api');
+  // Parity: every 0.5 folder action is on the project page; a session is one click away.
+  for (const label of ['New session', 'Shell', 'Show in folder', 'Continue']) check(await page.getByRole('button', { name: label, exact: true }).count() >= 1, `project page offers "${label}"`);
+  await page.locator('.srow-main').first().click(); await page.waitForTimeout(900);
+  check(!(await page.locator('.page-ws').isHidden()), 'one click from a project opens the session workbench');
+  await page.locator('.crumbs button', { hasText: 'acme-api' }).click(); await page.waitForTimeout(800);
+  // Continue: a project with a running session recommends going to it and never offers to resume it.
+  await page.getByRole('button', { name: 'Continue', exact: true }).click(); await page.waitForTimeout(500);
+  const optLabels = await page.locator('.cont-opt b').allInnerTexts();
+  check(/Answer|Watch/.test(optLabels[0] ?? '') && /Recommended/.test(optLabels[0] ?? ''), `running session recommended first: ${optLabels[0]?.split('\n')[0]}`);
+  const projApi = await api('/api/v2/project?cwd=' + encodeURIComponent((await api('/api/index')).body.projects.find((x) => x.name === 'acme-api').cwd));
+  const runningKeys = projApi.body.sessions.filter((x) => x.live).map((x) => x.key);
+  check(!projApi.body.continuation.options.some((x) => x.id === 'resume' && runningKeys.includes(x.sessionKey)), 'continue never offers to resume a running session');
+  await page.getByRole('button', { name: 'Close' }).click();
+  // The brief preview is exactly what is sent.
+  await page.locator('.crumbs button', { hasText: 'Projects' }).click(); await page.waitForTimeout(500);
+  await page.locator('.prow-main', { hasText: 'marketing-site' }).first().click(); await page.waitForTimeout(1200);
+  await page.getByRole('button', { name: 'Continue', exact: true }).click(); await page.waitForTimeout(400);
+  await page.getByRole('button', { name: 'Review the summary' }).click(); await page.waitForTimeout(300);
+  const box = page.getByLabel('Opening message for the new session');
+  const edited = (await box.inputValue()) + '\n\nAlso: keep the hero copy under 12 words.';
+  await box.fill(edited);
+  let sent = null;
+  await page.route('**/api/terminals', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    sent = route.request().postDataJSON();
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: 'e2e-fake', title: 'x', cwd: sent.cwd, exited: false, createdAt: Date.now() }) });
+  });
+  await page.getByRole('button', { name: 'Start new session' }).click(); await page.waitForTimeout(500);
+  check(sent && sent.mode === 'new' && sent.prompt === edited, 'the new session receives exactly the edited brief');
+  await page.unroute('**/api/terminals');
+
   check(errors.length === 0, `no script errors${errors.length ? `: ${errors[0]}` : ''}`);
 } finally { await browser.close(); server.kill(); }
 console.log(failed ? `\n${failed} check(s) failed` : '\nAll checks passed');

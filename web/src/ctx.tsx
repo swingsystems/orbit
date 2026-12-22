@@ -18,6 +18,9 @@ export interface Orbit {
   searchQuery: string;
   setSearchQuery: (q: string) => void;
   openProject: (p: Project | string | null) => void;
+  /** Where Projects is: the list, one project's page, or the session workbench. */
+  projView: { mode: 'list' | 'project' | 'work'; cwd: string | null };
+  showProjects: () => void;
   focusTab: (t: Tab) => void;
   closeTab: (t: Tab) => void;
   resume: (s: Session) => void;

@@ -21,8 +21,16 @@ const THEMES = ['dark', 'light'];
 // Each view: how to get there from a fresh page.
 const VIEWS = [
   { name: 'now', go: async (p) => nav(p, 'Now') },
-  { name: 'projects-empty', go: async (p) => nav(p, 'Projects') },
-  { name: 'projects-session', go: async (p) => { await nav(p, 'Projects'); await p.locator('.tleaf', { hasText: 'Rate limits for tenants' }).first().click(); await p.waitForTimeout(1200); } },
+  { name: 'projects-list', go: async (p) => nav(p, 'Projects') },
+  { name: 'project-overview', go: async (p) => openProj(p, 'acme-api') },
+  { name: 'project-conversations', go: async (p) => { await openProj(p, 'acme-api'); await projTab(p, 'Conversations'); } },
+  { name: 'project-outputs', go: async (p) => { await openProj(p, 'acme-api'); await projTab(p, 'Outputs'); } },
+  { name: 'project-knowledge', go: async (p) => { await openProj(p, 'acme-api'); await projTab(p, 'Knowledge'); } },
+  { name: 'project-decisions', go: async (p) => { await openProj(p, 'acme-api'); await projTab(p, 'Decisions'); } },
+  { name: 'project-more', go: async (p) => { await openProj(p, 'acme-api'); await projTab(p, 'More'); } },
+  { name: 'project-continue', go: async (p) => { await openProj(p, 'data-pipeline'); await p.getByRole('button', { name: 'Continue', exact: true }).click(); await p.waitForTimeout(500); } },
+  { name: 'session', go: async (p) => { await openProj(p, 'acme-api'); await p.locator('.srow-main', { hasText: 'Rate limits for tenants' }).first().click(); await p.waitForTimeout(1200); } },
+  { name: 'session-changes', go: async (p) => { await openProj(p, 'acme-api'); await p.locator('.srow-main', { hasText: 'Orders endpoint latency' }).first().click(); await p.waitForTimeout(1200); await p.getByRole('button', { name: 'Changes', exact: true }).click(); await p.waitForTimeout(600); } },
   { name: 'lib-find', go: async (p) => { await lib(p, 'Find'); await p.locator('input[aria-label=Search]').fill('redis'); await p.waitForTimeout(700); } },
   { name: 'lib-timeline', go: async (p) => lib(p, 'Timeline') },
   { name: 'lib-notes', go: async (p) => lib(p, 'Notes and plans') },
@@ -35,6 +43,8 @@ const VIEWS = [
   { name: 'archive-panel', go: async (p) => { await lib(p, 'Find'); await p.locator('.libnav button', { hasText: 'Archive' }).click(); await p.waitForTimeout(600); } },
 ];
 async function nav(p, label) { await p.locator('.side-nav button', { hasText: label }).first().click(); await p.waitForTimeout(700); }
+async function openProj(p, name) { await nav(p, 'Projects'); await p.locator('.prow-main', { hasText: name }).first().click(); await p.waitForTimeout(1000); }
+async function projTab(p, label) { await p.locator('.proj-tabs button', { hasText: label }).first().click(); await p.waitForTimeout(500); }
 async function lib(p, label) { await nav(p, 'History'); await p.locator('.libnav button', { hasText: new RegExp(`^${label}$`) }).click(); await p.waitForTimeout(900); }
 
 /** Runs inside the page: find defects and collect design-system usage. */

@@ -27,6 +27,7 @@ import { readConfig, writeConfig } from './sources/handoffs.js';
 import { withProvider, capabilitiesOf } from './providers.js';
 import { Workbook } from './store.js';
 import { usageReport } from './usage.js';
+import { continuation, projectOutputs } from './continuation.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const webDir = path.join(here, '..', 'dist', 'web');
@@ -143,6 +144,27 @@ export async function startServer({ port = 4777, openBrowser = true } = {}) {
     if (!keys.length) return reply.code(400).send({ error: 'No items to mark as seen' });
     for (const k of keys) workbook.put('reviews', { id: k });
     return { ok: true };
+  });
+
+  // One project's page: sessions, where it stands, outputs, knowledge, usage, and how to continue.
+  app.get('/api/v2/project', async (req, reply) => {
+    const cwd = String(req.query.cwd || '');
+    const project = indexer.state.projects.find((p) => p.cwd === cwd);
+    if (!cwd || !project) return reply.code(404).send({ error: 'Project not found' });
+    const full = indexer.all().filter((x) => x.cwd === cwd);
+    const light = indexer.state.sessions.filter((x) => x.cwd === cwd);
+    const sums = {};
+    for (const x of full) { const sm = summaries.get(x); if (sm) sums[x.key] = sm; }
+    const notes = (handoffs.state().items || []).filter((h) => h.project === cwd);
+    const group = memory().groups.find((g) => g.cwd === cwd) || null;
+    const u = usageReport(full, { names: new Map([[cwd, project.name]]) });
+    return {
+      project, sessions: light, summaries: sums, notes,
+      memory: group ? { instructions: group.instructions, notes: group.notes, index: group.index } : null,
+      usage: { week: u.week.tokens, fiveHour: u.fiveHour.tokens, byModel: u.week.byModel, cacheReads: u.week.cacheReads },
+      outputs: projectOutputs(full, cwd).slice(0, 300),
+      continuation: continuation({ project, sessions: full.map(withProvider), summaries: sums, notes }),
+    };
   });
 
   // ---- 2.0 read-only additions ---------------------------------------------------------

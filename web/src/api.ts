@@ -109,6 +109,15 @@ export interface SearchGroup {
   count: number; score: number; lastTs: number; hits: { kind: HitKind; ts: number; text: string }[];
 }
 export interface SearchResult { groups: SearchGroup[]; total: number; matches: number; terms: string[]; ms: number; docs: number; chars: number; indexing: boolean }
+export interface FileVersion { path: string; version: number; backup: string; at: number; messageId: string | null; available: boolean }
+export interface ContinueOption { id: 'running' | 'resume' | 'note' | 'new'; available: boolean; label: string; evidence: string[]; unavailable?: string | null; sessionKey?: string; noteId?: string; title?: string }
+export interface ProjectDetail {
+  project: Project; sessions: Session[]; summaries: Record<string, Summary>; notes: Handoff[];
+  memory: { instructions: MemFile[]; notes: MemFile[]; index: MemFile | null } | null;
+  usage: { week: number; fiveHour: number; cacheReads: number; byModel: { model: string; tokens: number; share: number }[] };
+  outputs: { path: string; rel: string; name: string; inside: boolean; lastAt: number; sessions: string[] }[];
+  continuation: { recommended: ContinueOption['id']; why: string; options: ContinueOption[]; brief: string };
+}
 export interface Thresholds { fiveHour: number | null; week: number | null }
 export interface UsageReport {
   unit: 'tokens'; note: string;
@@ -136,6 +145,8 @@ export const api = {
   session: (key: string) => req<SessionDetail>('GET', `/api/session?key=${encodeURIComponent(key)}`),
   terminals: () => req<TermInfo[]>('GET', '/api/terminals'),
   usage: () => req<UsageReport>('GET', '/api/v2/usage'),
+  project: (cwd: string) => req<ProjectDetail>('GET', `/api/v2/project?cwd=${encodeURIComponent(cwd)}`),
+  versions: (key: string) => req<{ versions: FileVersion[] }>('GET', `/api/v2/session/versions?key=${encodeURIComponent(key)}`),
   prefs: () => req<{ usageThresholds: Thresholds }>('GET', '/api/v2/prefs'),
   setPrefs: (b: { usageThresholds: Thresholds }) => req<{ usageThresholds: Thresholds }>('POST', '/api/v2/prefs', b),
   reviews: () => req<{ since: number; acks: Record<string, number> }>('GET', '/api/v2/reviews'),
