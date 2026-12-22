@@ -1,6 +1,6 @@
 {
   "name": "orbit-cc",
-  "version": "0.5.4",
+  "version": "1.0.0",
   "description": "Mission control for Claude Code (unofficial): every session, every project, every handoff, one place. Local web app with a built-in terminal.",
   "keywords": [
     "claude",
