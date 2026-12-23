@@ -96,6 +96,8 @@ export interface HandoffState {
   configured: boolean; roots: string[]; candidates: string[]; items: Handoff[];
   scannedAt: number; scanMs: number; truncated: boolean;
 }
+/** Which tool a session came from. */
+export type Tool = 'claude' | 'codex' | 'chatgpt';
 export type HitKind = 'title' | 'summary' | 'prompt' | 'reply' | 'handoff' | 'plan';
 export interface Summary {
   headline: string; summary: string; done: string[]; decisions: string[]; open: string[];
@@ -194,11 +196,12 @@ export const api = {
   setHandoffRoots: (roots: string[]) => req<HandoffState>('POST', '/api/handoffs/roots', { roots }),
   rescanHandoffs: () => req<HandoffState>('POST', '/api/handoffs/rescan', {}),
   projectSearch: (q: string) => req<{ projects: ProjectHit[]; terms: string[]; indexing: boolean }>('GET', `/api/v2/projects/search?q=${encodeURIComponent(q)}`),
-  search: (p: { q: string; kinds?: HitKind[]; cwd?: string | null; since?: number }) => {
+  search: (p: { q: string; kinds?: HitKind[]; cwd?: string | null; since?: number; tool?: Tool | null }) => {
     const u = new URLSearchParams({ q: p.q });
     if (p.kinds?.length) u.set('kinds', p.kinds.join(','));
     if (p.cwd) u.set('cwd', p.cwd);
     if (p.since) u.set('since', String(p.since));
+    if (p.tool) u.set('tool', p.tool);
     return req<SearchResult>('GET', `/api/search?${u}`);
   },
   summaries: () => req<SummaryStatus>('GET', '/api/summaries'),

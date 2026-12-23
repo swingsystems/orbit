@@ -54,6 +54,21 @@ describe('privacy: excluded projects', () => {
     expect(ix.projects({ q: 'zebra' }).projects.map((p) => p.cwd).sort()).toEqual(['/work/pay', '/work/shop']);
   });
 
+  it('filters by tool: ChatGPT and Codex apart from Claude Code, notes count as Claude Code', async () => {
+    const byKey = new Map([
+      ['a', { ...sess('a', '/work/pay', 'zebra invoice'), origin: 'cli' }],
+      ['g', { ...sess('g', null, 'zebra facts'), origin: 'chatgpt' }],
+      ['c', { ...sess('c', '/work/shop', 'zebra cart'), origin: 'codex' }],
+    ]);
+    const ix = new SearchIndex({ byKey }, { items: [{ id: 'h1', path: '/nope', title: 'zebra note', project: '/work/pay', dir: '/work/pay', kind: 'handoff', mtime: 1 }] });
+    await ix.refresh();
+    const keys = (tool) => ix.search({ q: 'zebra', tool }).groups.map((g) => g.key ?? g.hid).sort();
+    expect(keys('chatgpt')).toEqual(['g']);
+    expect(keys('codex')).toEqual(['c']);
+    expect(keys('claude')).toEqual(['a', 'h1']);
+    expect(keys(null)).toEqual(['a', 'c', 'g', 'h1']);
+  });
+
   it('never get summaries, and existing ones are hidden', () => {
     const ex = fresh();
     const a = sess('a', '/work/pay', 'x'), b = sess('b', '/work/shop', 'y');

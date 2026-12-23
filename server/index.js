@@ -12,7 +12,7 @@ import { Indexer } from './indexer.js';
 import { TermManager, ptyAvailable, ptyLoadError, which } from './pty.js';
 import { loadFileVersions, loadTranscriptEvents } from './sources/transcripts.js';
 import { HandoffIndex } from './handoffIndex.js';
-import { SearchIndex } from './search.js';
+import { SearchIndex, TOOLS } from './search.js';
 import { Summarizer } from './summarize.js';
 import { readHandoffContent } from './sources/handoffs.js';
 import { claudeDirs, orbitDir } from './config.js';
@@ -192,7 +192,7 @@ export async function startServer({ port = 4777, openBrowser = true } = {}) {
     };
   });
 
-  // Privacy: which projects are kept out of search, summaries and briefs.
+  // Privacy: which projects are never sent to AI (summaries and continuation briefs).
   // ---- Phase 5: other tools ------------------------------------------------------------
   // What Orbit reads besides Claude Code, and what it can (and cannot) do with each.
   const sourcesState = () => {
@@ -464,7 +464,8 @@ export async function startServer({ port = 4777, openBrowser = true } = {}) {
     const kinds = String(req.query.kinds || '').split(',').filter((k) => KINDS.has(k));
     const since = Number(req.query.since) || 0;
     const cwd = req.query.cwd ? String(req.query.cwd) : null;
-    return search.search({ q, kinds, cwd, since });
+    const tool = TOOLS.has(String(req.query.tool)) ? String(req.query.tool) : null;
+    return search.search({ q, kinds, cwd, since, tool });
   });
 
   // ---- toolkit -----------------------------------------------------------------

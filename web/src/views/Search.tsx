@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { api, type HitKind, type SearchGroup, type SearchResult, type Session } from '../api';
+import { api, type HitKind, type SearchGroup, type SearchResult, type Session, type Tool } from '../api';
 import { useOrbit } from '../ctx';
 import { Dot, OriginTag, SessionTip } from '../components/bits';
 import { Clip } from '../components/Clip';
@@ -21,6 +21,10 @@ const RANGES: { id: Range; label: string }[] = [
 ];
 const KIND_LABEL: Record<HitKind, string> = { title: 'Title', summary: 'Summary', prompt: 'You', reply: 'Claude', handoff: 'Handoff', plan: 'Plan' };
 const DAY = 86400000;
+const TOOL_LABEL: Record<Tool, string> = { claude: 'Claude Code', codex: 'Codex', chatgpt: 'ChatGPT' };
+/** Who wrote the reply, by tool: Claude Code sessions say Claude. */
+const REPLY_BY: Record<Tool, string> = { claude: 'Claude', codex: 'Codex', chatgpt: 'ChatGPT' };
+const toolOf = (s: { origin: string }): Tool => (s.origin === 'codex' || s.origin === 'chatgpt' ? s.origin : 'claude');
 
 /** Full-text search over every prompt, Claude reply, handoff note and plan. */
 export function Search() {
@@ -29,6 +33,7 @@ export function Search() {
   const [scope, setScope] = useState<Scope>('all');
   const [range, setRange] = useState<Range>(0);
   const [cwd, setCwd] = useState('');
+  const [tool, setTool] = useState<Tool | ''>('');
   const [res, setRes] = useState<SearchResult | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -47,14 +52,14 @@ export function Search() {
     const t = window.setTimeout(() => {
       api.search({
         q, kinds: SCOPES.find((s) => s.id === scope)!.kinds, cwd: cwd || null,
-        since: range ? Date.now() - range * DAY : 0,
+        since: range ? Date.now() - range * DAY : 0, tool: tool || null,
       })
         .then((r) => { if (n === seq.current) { setRes(r); setErr(null); setSel(0); } })
         .catch((e) => n === seq.current && setErr(e.message))
         .finally(() => n === seq.current && setBusy(false));
     }, q ? 140 : 0);
     return () => window.clearTimeout(t);
-  }, [q, scope, range, cwd]);
+  }, [q, scope, range, cwd, tool]);
 
   useEffect(() => { list.current?.querySelector<HTMLElement>(`[data-i="${sel}"]`)?.scrollIntoView({ block: 'nearest' }); }, [sel]);
 
@@ -62,7 +67,13 @@ export function Search() {
   const notes = useMemo(() => new Map((o.handoffs?.items ?? []).map((h) => [h.id, h])), [o.handoffs]);
   const folders = useMemo(() => o.data.projects.filter((p) => p.cwd), [o.data.projects]);
   const groups = res?.groups ?? [];
-  const filtered = scope !== 'all' || range !== 0 || !!cwd;
+  // The tool filter only appears once sessions from another tool are in Orbit.
+  const tools = useMemo(() => {
+    const seen = new Set(o.data.sessions.map(toolOf));
+    return (['claude', 'codex', 'chatgpt'] as Tool[]).filter((t) => seen.has(t));
+  }, [o.data.sessions]);
+  const filtered = scope !== 'all' || range !== 0 || !!cwd || !!tool;
+  const replyLabel = tool ? `${REPLY_BY[tool]}'s replies` : tools.length > 1 ? 'Replies' : "Claude's replies";
 
   const open = (g: SearchGroup) => {
     o.setSearchQuery(q);
@@ -89,12 +100,18 @@ export function Search() {
 
         <div className="sfilters">
           <div className="seg" role="radiogroup" aria-label="What to search">
-            {SCOPES.map((s) => <button key={s.id} role="radio" aria-checked={scope === s.id} className={scope === s.id ? 'on' : ''} onClick={() => setScope(s.id)}>{s.label}</button>)}
+            {SCOPES.map((s) => <button key={s.id} role="radio" aria-checked={scope === s.id} className={scope === s.id ? 'on' : ''} onClick={() => setScope(s.id)}>{s.id === 'reply' ? replyLabel : s.label}</button>)}
           </div>
           <select className="field small" value={cwd} onChange={(e) => setCwd(e.target.value)} aria-label="Folder">
             <option value="">All folders</option>
             {folders.map((p) => <option key={p.cwd!} value={p.cwd!}>{p.name}</option>)}
           </select>
+          {tools.length > 1 && (
+            <select className="field small" value={tool} onChange={(e) => setTool(e.target.value as Tool | '')} aria-label="Tool">
+              <option value="">All tools</option>
+              {tools.map((t) => <option key={t} value={t}>{TOOL_LABEL[t]}</option>)}
+            </select>
+          )}
           <div className="seg" role="radiogroup" aria-label="When">
             {RANGES.map((r) => <button key={r.id} role="radio" aria-checked={range === r.id} className={range === r.id ? 'on' : ''} onClick={() => setRange(r.id)}>{r.label}</button>)}
           </div>
@@ -110,7 +127,7 @@ export function Search() {
               ? <><b>{res.total}</b> {res.total === 1 ? 'place' : 'places'} · {res.matches} {res.matches === 1 ? 'match' : 'matches'} · {res.ms} ms{res.total > groups.length ? ` · showing best ${groups.length}` : ''}</>
               : <>Nothing matches “{q.trim()}”{filtered ? ' with these filters' : ''}.</>}
             {res.indexing && <span className="faint"> · updating index…</span>}
-            {!res.total && filtered && <button className="link" onClick={() => { setScope('all'); setRange(0); setCwd(''); }}>Search everything instead</button>}
+            {!res.total && filtered && <button className="link" onClick={() => { setScope('all'); setRange(0); setCwd(''); setTool(''); }}>Search everything instead</button>}
           </p>
         )}
 
@@ -152,7 +169,7 @@ function Result({ g, i, on, terms, s, note, onOpen, onHover }: {
       <ul className="sr-hits" onClick={onOpen}>
         {hits.map((h, n) => (
           <li key={n} className={`hit k-${h.kind}`}>
-            <span className="hit-who">{KIND_LABEL[h.kind]}</span>
+            <span className="hit-who">{h.kind === 'reply' && s ? REPLY_BY[toolOf(s)] : KIND_LABEL[h.kind]}</span>
             <span className="hit-txt"><Highlight text={h.text} terms={terms} /></span>
             {h.ts > 0 && <time className="hit-ts">{ago(h.ts)}</time>}
           </li>

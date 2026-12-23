@@ -45,6 +45,10 @@ export function snippet(text, lc, terms) {
  * linear scan stays fast and needs no native database. Transcripts are re-read only when
  * their size or mtime changes.
  */
+/** Which tool a session came from, for the History tool filter. */
+export const toolOf = (origin) => (origin === 'codex' || origin === 'chatgpt' ? origin : 'claude');
+export const TOOLS = new Set(['claude', 'codex', 'chatgpt']);
+
 export class SearchIndex {
   constructor(indexer, handoffs, summaries = null) {
     this.indexer = indexer;
@@ -76,7 +80,7 @@ export class SearchIndex {
     const docs = [];
     const seen = new Set();
     for (const s of this.indexer.byKey.values()) {
-      const base = { key: s.key, cwd: s.cwd || null };
+      const base = { key: s.key, cwd: s.cwd || null, tool: toolOf(s.origin) };
       const title = s.title || s.aiTitle || s.agentName;
       if (title) docs.push({ ...base, kind: 'title', ts: s.lastActiveAt || 0, text: title });
       const sum = this.summaries?.items[s.key];
@@ -107,7 +111,7 @@ export class SearchIndex {
         c = { mtime: h.mtime, text: readHandoffContent(h.path) ?? '' };
         this.notes.set(h.path, c);
       }
-      docs.push({ key: null, hid: h.id, cwd: h.project || h.dir, kind: h.kind === 'plan' ? 'plan' : 'handoff', ts: h.mtime, text: c.text.includes(h.title) ? c.text : `${h.title}\n${c.text}` });
+      docs.push({ key: null, hid: h.id, cwd: h.project || h.dir, tool: 'claude', kind: h.kind === 'plan' ? 'plan' : 'handoff', ts: h.mtime, text: c.text.includes(h.title) ? c.text : `${h.title}\n${c.text}` });
     }
     for (const p of this.notes.keys()) if (!live.has(p)) this.notes.delete(p);
 
@@ -120,9 +124,10 @@ export class SearchIndex {
 
   /**
    * kinds: subset of prompt|reply|handoff|plan. cwd: exact folder. since: epoch ms.
+   * tool: claude|codex|chatgpt (handoffs and plans count as Claude Code).
    * Results are grouped per session (or per note) and ranked by weighted hits plus recency.
    */
-  search({ q, kinds, cwd, since } = {}) {
+  search({ q, kinds, cwd, since, tool } = {}) {
     const t0 = performance.now();
     const { all, not } = parseQuery(q);
     if (!all.length) return { groups: [], total: 0, matches: 0, terms: [], ms: 0, docs: this.docs.length, chars: this.chars, indexing: !this.builtAt };
@@ -134,6 +139,7 @@ export class SearchIndex {
     for (const d of this.docs) {
       if (kindSet && !kindSet.has(d.kind)) continue;
       if (cwd && d.cwd !== cwd) continue;
+      if (tool && d.tool !== tool) continue;
       if (since && d.ts < since) continue;
       let ok = true;
       for (const t of all) if (!d.lc.includes(t)) { ok = false; break; }
