@@ -56,7 +56,7 @@ export function ProjectPage({ cwd }: { cwd: string }) {
         <header className="proj-head">
           <span className="pav huge" style={{ background: avatarColor(p.name) }} aria-hidden>{initials(p.name)}</span>
           <div className="proj-title">
-            <h2>{p.name}{d.excluded && <span className="chip-private" title="Left out of search, AI summaries and new-session text">Private</span>}</h2>
+            <h2>{p.name}{d.excluded && <span className="chip-private" title="Never sent to Claude for summaries, and nothing from its history goes into a new session's opening message">Not sent to AI</span>}</h2>
             <p className="faint">{tildify(p.cwd, o.home)} · {p.sessions} session{p.sessions === 1 ? '' : 's'}{p.costUSD ? ` · ${usd(p.costUSD)}` : ''} · last active {ago(p.lastActiveAt)}{p.exists ? '' : ' · folder no longer exists'}</p>
           </div>
           <div className="proj-acts">
@@ -163,7 +163,7 @@ export function ProjectPage({ cwd }: { cwd: string }) {
           <section className="proj-sec">
             <p className="faint proj-note">Decisions the AI summaries found in this project's sessions, each with the message it came from. Mark the ones you stand by as accepted, and correct or retire the rest; Orbit remembers.</p>
             {!dec ? <div className="spinner" />
-              : dec.excluded ? <p className="dim">This project is private, so Orbit does not read its decisions.</p>
+              : dec.excluded ? <p className="dim">This project is set to “Don't send to AI”, so it has no AI summaries to take decisions from.</p>
               : dec.decisions.length === 0 ? <p className="dim">No decisions with a source yet. Summaries list decisions when a session makes one.</p>
               : dec.decisions.map((x) => <DecisionRow key={x.id} x={x} cwd={cwd} all={dec.decisions} onChange={() => setDecTick((n) => n + 1)} />)}
             {dec && dec.unsourced > 0 && <p className="faint small">{dec.unsourced} decision{dec.unsourced === 1 ? '' : 's'} from summaries {dec.unsourced === 1 ? 'is' : 'are'} not shown because Orbit could not find the message {dec.unsourced === 1 ? 'it' : 'they'} came from.</p>}
@@ -184,7 +184,7 @@ export function ProjectPage({ cwd }: { cwd: string }) {
               <p className="faint small">Input, output and cache-write tokens. Cache reads this week: {tokens(d.usage.cacheReads)}.</p>
               {!!d.usage.codexWeek && <p className="faint small">Codex in this project this week: {tokens(d.usage.codexWeek)} tokens, counted separately (Codex has its own limits).</p>}
               <h3 className="now-label" style={{ marginTop: 20 }}>Privacy</h3>
-              <p className="small">{d.excluded ? 'Private: left out of search, AI summaries and new-session text.' : 'Included in search, AI summaries and new-session text.'} <button className="linkish" onClick={() => o.openSettings('privacy')}>Change</button></p>
+              <p className="small">{d.excluded ? 'Not sent to AI: no AI summaries, and nothing from its history goes into a new session\'s opening message.' : 'AI summaries and new-session text may use this project\'s history.'} <button className="linkish" onClick={() => o.openSettings('privacy')}>Change</button></p>
               <h3 className="now-label" style={{ marginTop: 20 }}>Folder</h3>
               <p className="mono small wrap">{tildify(p.cwd, o.home)}</p>
               <p className="faint small">{Object.entries(p.origins).map(([k, v]) => `${v} from ${k === 'cli' ? 'the terminal' : k === 'ide' ? 'an IDE' : k === 'desktop' ? 'the desktop app' : k}`).join(', ')}</p>
@@ -273,7 +273,7 @@ function ContinuePanel({ d, onClose }: { d: ProjectDetail; onClose: () => void }
         </div>
         {showBrief && (
           <div className="brief">
-            <p className="brief-k">What the new session will receive. Edit anything; this exact text is sent.{c.excluded ? ' This project is private, so nothing from its history is included.' : ''}</p>
+            <p className="brief-k">What the new session will receive. Edit anything; this exact text is sent.{c.excluded ? ' This project is set to “Don\'t send to AI”, so nothing from its history is included.' : ''}</p>
             <textarea ref={ta} value={brief} onChange={(e) => setBrief(e.target.value)} rows={14} aria-label="Opening message for the new session" />
             <div className="brief-acts">
               <button className="ghost small" onClick={() => setBrief(c.brief)} disabled={brief === c.brief}>Reset</button>

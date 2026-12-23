@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react';
-import type { Project, Session } from '../api';
+import { useEffect, useMemo, useState } from 'react';
+import { api, type Project, type ProjectHit, type Session } from '../api';
 import { useOrbit } from '../ctx';
 import { Spark } from '../components/bits';
+import { Highlight } from '../components/Highlight';
 import { ago, avatarColor, initials, tildify, usd } from '../util';
 
 /*
@@ -29,7 +30,20 @@ export function ProjectsList() {
   }, [data.sessions]);
 
   const ql = q.trim().toLowerCase();
-  const list = data.projects.filter((p) => p.cwd && (!ql || `${p.name} ${p.cwd}`.toLowerCase().includes(ql)));
+  // By name or folder: each word on its own ("acme api" finds acme-api), instantly.
+  const qw = ql.split(/[\s\-_/]+/).filter(Boolean);
+  const list = data.projects.filter((p) => p.cwd && (!qw.length || qw.every((w) => `${p.name} ${p.cwd}`.toLowerCase().includes(w))));
+  // By content: projects whose sessions, notes or summaries mention the words. After a short pause in typing.
+  const [hits, setHits] = useState<{ q: string; list: ProjectHit[]; terms: string[] } | null>(null);
+  useEffect(() => {
+    if (ql.length < 2) { setHits(null); return; }
+    let alive = true;
+    const t = setTimeout(() => { api.projectSearch(ql).then((r) => alive && setHits({ q: ql, list: r.projects, terms: r.terms })).catch(() => {}); }, 250);
+    return () => { alive = false; clearTimeout(t); };
+  }, [ql]);
+  const byName = new Set(list.map((p) => p.cwd));
+  const projByCwd = useMemo(() => new Map(data.projects.map((p) => [p.cwd ?? '', p])), [data.projects]);
+  const mentioned = (hits && hits.q === ql ? hits.list : []).filter((h) => !byName.has(h.cwd) && projByCwd.has(h.cwd));
   const now = Date.now();
   const pinned = list.filter((p) => pins.includes(p.cwd!));
   const active = list.filter((p) => !pins.includes(p.cwd!) && (ql || p.live > 0 || now - p.lastActiveAt < 30 * DAY));
@@ -69,9 +83,11 @@ export function ProjectsList() {
         <header className="projects-head">
           <div>
             <h2>Projects</h2>
-            <p className="faint">{list.length} folders Claude Code has worked in. Open one to see where it stands.</p>
+            <p className="faint">{ql
+              ? `${list.length} project${list.length === 1 ? '' : 's'} named for “${q.trim()}”${mentioned.length ? `, ${mentioned.length} more mention it` : ''}.`
+              : `${list.length} folder${list.length === 1 ? '' : 's'} Claude Code has worked in. Open one to see where it stands.`}</p>
           </div>
-          <input className="field" placeholder="Find a project" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find a project" />
+          <input className="field" placeholder="Find a project by name or topic" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find a project" />
         </header>
         {pinned.length > 0 && <><h3 className="now-label">Pinned</h3><ul className="plist">{pinned.map(row)}</ul></>}
         {active.length > 0 && <><h3 className="now-label">{pinned.length ? 'Recent' : 'Active in the last 30 days'}</h3><ul className="plist">{active.map(row)}</ul></>}
@@ -81,7 +97,30 @@ export function ProjectsList() {
             {showIdle && <ul className="plist">{idle.map(row)}</ul>}
           </>
         )}
-        {!list.length && <p className="dim">{ql ? `No project matches “${q}”.` : 'No projects yet. Run claude in any folder and it shows up here.'}</p>}
+        {mentioned.length > 0 && (
+          <>
+            <h3 className="now-label">Mentioned in {mentioned.length} project{mentioned.length === 1 ? '' : 's'}</h3>
+            <ul className="plist phits">
+              {mentioned.map((h) => {
+                const p = projByCwd.get(h.cwd)!;
+                const what = [h.sessions && `${h.sessions} session${h.sessions === 1 ? '' : 's'}`, h.notes && `${h.notes} note${h.notes === 1 ? '' : 's'}`].filter(Boolean).join(' and ');
+                return (
+                  <li key={h.cwd}>
+                    <button className="phit" onClick={() => o.openProject(p)}>
+                      <span className="pav" style={{ background: avatarColor(p.name) }} aria-hidden>{initials(p.name)}</span>
+                      <span className="phit-main">
+                        <b>{p.name}</b>
+                        <span className="faint small">{what} mention{h.sessions + h.notes === 1 ? 's' : ''} it · last {ago(h.lastTs || p.lastActiveAt)}</span>
+                        <span className="phit-snip"><Highlight text={h.best.text} terms={hits!.terms} /></span>
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </>
+        )}
+        {!list.length && !mentioned.length && <p className="dim">{ql ? (hits?.q === ql ? `No project mentions “${q}”.` : 'Searching…') : 'No projects yet. Run claude in any folder and it shows up here.'}</p>}
       </div>
     </div>
   );

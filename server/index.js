@@ -58,10 +58,10 @@ export async function startServer({ port = 4777, openBrowser = true } = {}) {
   const summaries = new Summarizer(indexer);
   const search = new SearchIndex(indexer, handoffs, summaries);
   summaries.onChange = () => { search.builtAt = 0; };
-  // Privacy: excluded projects never reach search results, summaries or continuation briefs.
+  // "Don't send to AI" projects: never sent to Claude for summaries, never copied into a new session's brief.
+  // Search stays complete: it is local and yours.
   const exclusions = new Exclusions(workbook);
   summaries.isExcluded = (cwd) => exclusions.has(cwd);
-  search.isExcluded = () => exclusions.matcher();
   archive.onChange = () => { indexer.refresh().then(() => { search.builtAt = 0; }).catch(() => {}); };
   search.refresh();
 
@@ -257,7 +257,6 @@ export async function startServer({ port = 4777, openBrowser = true } = {}) {
   app.get('/api/v2/session/evidence', async (req, reply) => {
     const s = indexer.get(String(req.query.key || ''));
     if (!s) return reply.code(404).send({ error: 'Session not found' });
-    if (exclusions.has(s.cwd)) return { outcomes: [], decisions: [], checks: [], writes: 0, outline: [], excluded: true };
     const events = s.transcript ? await events4.get(s.transcript) : null;
     return sessionEvidence(s, events, summaries.get(s), workbook);
   });
@@ -274,7 +273,6 @@ export async function startServer({ port = 4777, openBrowser = true } = {}) {
   app.get('/api/v2/project/decisions', async (req, reply) => {
     const cwd = String(req.query.cwd || '');
     if (!indexer.state.projects.some((p) => p.cwd === cwd)) return reply.code(404).send({ error: 'Project not found' });
-    if (exclusions.has(cwd)) return { decisions: [], unsourced: 0, excluded: true };
     const full = indexer.all().filter((x) => x.cwd === cwd);
     const sums = {};
     for (const x of full) { const sm = summaries.get(x); if (sm) sums[x.key] = sm; }
@@ -455,6 +453,11 @@ export async function startServer({ port = 4777, openBrowser = true } = {}) {
 
   // ---- search ---------------------------------------------------------------
   const KINDS = new Set(['title', 'summary', 'prompt', 'reply', 'handoff', 'plan']);
+  // Project search: projects whose sessions, notes or summaries mention the words, with why they matched.
+  app.get('/api/v2/projects/search', async (req) => {
+    await search.ensure();
+    return search.projects({ q: String(req.query.q || '').slice(0, 200) });
+  });
   app.get('/api/search', async (req) => {
     await search.ensure();
     const q = String(req.query.q || '').slice(0, 500);

@@ -152,7 +152,7 @@ function Privacy() {
       <h2>Privacy</h2>
       <p>Everything Orbit reads stays on this computer. AI summaries are the only thing sent anywhere, and only when you turn them on.</p>
       <ul className="consent">
-        <li><b>Private project:</b> left out of search results, AI summaries and the text Orbit writes to start a new session. You still see its sessions.</li>
+        <li><b>Don't send to AI:</b> Orbit never sends this project's sessions to Claude for summaries, and puts nothing from its history into the text it writes to start a new session (or to copy into another tool). You still see and search everything here; it stays on this computer.</li>
         <li><b>Delete Orbit's copies:</b> removes Orbit's backup of a project's sessions. Claude Code's own files are not touched, and Orbit stops backing that project's sessions up.</li>
       </ul>
       {!ex ? <p className="dim">Loading…</p> : (
@@ -164,7 +164,7 @@ function Privacy() {
               <li key={p.cwd!}>
                 <span className="pav" style={{ background: avatarColor(p.name) }} aria-hidden>{initials(p.name)}</span>
                 <span className="grow set-pname"><b>{p.name}</b><span className="faint small set-sub">{tildify(p.cwd, o.home)}</span></span>
-                <label className="set-switch"><input type="checkbox" checked={on} onChange={(e) => toggle(p.cwd!, e.target.checked)} aria-label={`Keep ${p.name} private`} /><span>Private</span></label>
+                <label className="set-switch"><input type="checkbox" checked={on} onChange={(e) => toggle(p.cwd!, e.target.checked)} aria-label={`Don't send ${p.name} to AI`} /><span>Don't send to AI</span></label>
                 <button className="ghost small" disabled={!c} onClick={() => setConfirm(p.cwd!)}>{c ? `Delete Orbit's copies (${c.n})` : 'No copies'}</button>
                 {confirm === p.cwd && c && (
                   <div className="set-confirm" role="group" aria-label={`Confirm deleting Orbit's copies for ${p.name}`}>

@@ -382,6 +382,9 @@ Each phase is released only when its criteria pass: unit tests, the Playwright a
 
 10. **Now adapts to the ideal user's three questions** (2026-12-22): what waits or runs, where did I leave off, what happened this week. When something waits, Needs you leads. When nothing does, Continue and Start sit side by side at the top, then "This week" (projects active in 7 days: running/waiting, sessions, tokens, last result). Parked agents move below; the welcome card hides after three visits.
 
+11. **"Private" becomes "Don't send to AI"** (2026-12-23): Orbit is single-user and local, so hiding a project from your own search had no purpose. The switch now only controls what leaves the computer: no AI summaries, and nothing from its history in a new session's brief or its portable copy. Search covers every project.
+12. **Project search by topic** (2026-12-23): name matches first (each word), then projects whose sessions, notes or summaries mention the words (whole words; titles and summaries weigh more than prompts, prompts more than replies; Claude Code's automatic recap counts lightly), each with the matching line.
+
 8. **The classic board stays permanently** (2026-12-22), as a Start page choice in Settings › Appearance. New designs ship next to the old ones; nothing is retired without approval.
 
 ### Original questions

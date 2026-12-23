@@ -23,7 +23,7 @@ const ACTIONS: Extract<Item, { kind: 'action' }>[] = [
   { kind: 'action', id: 'shell', label: 'New shell', hint: '' },
   { kind: 'action', id: 'machines', label: 'Settings: Remote machines (over ssh)', hint: '' },
   { kind: 'action', id: 'archive', label: 'Settings: Storage (archive and restore)', hint: '' },
-  { kind: 'action', id: 'privacy', label: 'Settings: Privacy (private projects, delete Orbit\'s copies)', hint: '' },
+  { kind: 'action', id: 'privacy', label: 'Settings: Privacy (don\'t send a project to AI, delete Orbit\'s copies)', hint: '' },
   { kind: 'action', id: 'settings', label: 'Go to Settings', hint: 'G ,' },
 ];
 const TOP_SESSIONS = 8;

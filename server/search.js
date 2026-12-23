@@ -7,6 +7,7 @@ const DAY = 86400000;
 const WEIGHT = { title: 4, summary: 3, prompt: 3, handoff: 3, plan: 2, reply: 1 };
 const MAX_GROUPS = 150;
 const HITS_PER_GROUP = 3;
+const RECAP = /^\s*This session is being continued from a previous conversation/;
 
 /**
  * Parse a query into lowercase needles. "Quoted phrases" stay together; -word excludes.
@@ -55,7 +56,6 @@ export class SearchIndex {
     this.builtAt = 0;
     this.building = null;
     this.chars = 0;
-    this.isExcluded = () => () => false; // privacy: returns a cwd matcher for excluded projects
   }
 
   ready() { return this.builtAt > 0; }
@@ -130,10 +130,9 @@ export class SearchIndex {
     const now = Date.now();
     const groups = new Map();
     let matches = 0;
-    const excluded = this.isExcluded();
+    // Everything here is yours and stays on this computer, so search covers every project.
     for (const d of this.docs) {
       if (kindSet && !kindSet.has(d.kind)) continue;
-      if (excluded(d.cwd)) continue;
       if (cwd && d.cwd !== cwd) continue;
       if (since && d.ts < since) continue;
       let ok = true;
@@ -167,5 +166,43 @@ export class SearchIndex {
       total: list.length, matches, terms: all,
       ms: Math.round(performance.now() - t0), docs: this.docs.length, chars: this.chars, indexing: !this.builtAt,
     };
+  }
+
+  /**
+   * Projects whose content mentions every word of q, strongest first. A title or summary match counts
+   * more than a prompt, a prompt more than a reply; more sessions mentioning it counts more. Each
+   * project says why it matched: how many sessions, and the best matching line.
+   */
+  projects({ q } = {}) {
+    const { all, not } = parseQuery(q);
+    if (!all.length) return { projects: [], terms: [], indexing: !this.builtAt };
+    const by = new Map();
+    // Whole words (or their start: "finance" finds "finances", not "yfinance").
+    const esc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const words = all.map((t) => new RegExp(`(^|[^\\p{L}\\p{N}])${esc(t)}`, 'u'));
+    for (const d of this.docs) {
+      if (!d.cwd) continue;
+      let ok = true;
+      for (const t of all) if (!d.lc.includes(t)) { ok = false; break; }
+      if (ok) for (const re of words) if (!re.test(d.lc)) { ok = false; break; }
+      if (!ok) continue;
+      for (const t of not) if (d.lc.includes(t)) { ok = false; break; }
+      if (!ok) continue;
+      let p = by.get(d.cwd);
+      if (!p) { p = { cwd: d.cwd, score: 0, sessions: new Set(), notes: 0, best: null, lastTs: 0 }; by.set(d.cwd, p); }
+      // Claude Code's automatic recap after a long session reads like a prompt but is not yours: count it lightly.
+      const w = d.kind === 'prompt' && RECAP.test(d.text) ? 0.5 : WEIGHT[d.kind] || 1;
+      p.score += w;
+      if (d.key) p.sessions.add(d.key); else p.notes++;
+      p.lastTs = Math.max(p.lastTs, d.ts || 0);
+      if (!p.best || w > p.best.w || (w === p.best.w && (d.ts || 0) > p.best.ts)) p.best = { w, ts: d.ts || 0, d };
+    }
+    const now = Date.now();
+    const list = [...by.values()].map((p) => ({
+      cwd: p.cwd, sessions: p.sessions.size, notes: p.notes, lastTs: p.lastTs,
+      rank: Math.log2(1 + p.score) + Math.log2(1 + p.sessions.size + p.notes) + Math.exp(-Math.max(0, now - p.lastTs) / DAY / 60),
+      best: { kind: p.best.d.kind, key: p.best.d.key ?? null, text: snippet(p.best.d.text, p.best.d.lc, all) },
+    })).sort((a, b) => b.rank - a.rank);
+    return { projects: list.slice(0, 50).map(({ rank, ...p }) => p), terms: all, indexing: !this.builtAt };
   }
 }
