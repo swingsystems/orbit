@@ -48,6 +48,7 @@ const VIEWS = [
   { name: 'palette', go: async (p) => { await nav(p, 'Now'); await p.keyboard.press(process.platform === 'darwin' ? 'Meta+k' : 'Control+k'); await p.waitForTimeout(300); await p.keyboard.type('rate'); await p.waitForTimeout(400); } },
   { name: 'settings-other-tools', go: async (p) => { await p.locator('.side-settings').click(); await p.waitForTimeout(300); await p.locator('.settings .libnav button', { hasText: /^Other tools$/ }).click(); await p.waitForTimeout(700); } },
   { name: 'session-codex', go: async (p) => { await openProj(p, 'acme-api'); await projTab(p, 'Sessions'); await p.locator('.srow-main', { hasText: 'OpenAPI examples for rate-limit headers' }).first().click(); await p.waitForTimeout(1200); } },
+  { name: 'lib-find-tool', go: async (p) => { await lib(p, 'Search'); await p.getByRole('combobox', { name: 'Tool' }).selectOption('chatgpt'); await p.locator('input[aria-label=Search]').fill('SKIP LOCKED'); await p.waitForTimeout(700); } },
   { name: 'lib-find-chatgpt', go: async (p) => { await lib(p, 'Search'); await p.locator('input[aria-label=Search]').fill('SKIP LOCKED'); await p.waitForTimeout(700); } },
   { name: 'privacy-confirm', go: async (p) => { await p.locator('.side-settings').click(); await p.waitForTimeout(300); await p.locator('.settings .libnav button', { hasText: /^Privacy$/ }).click(); await p.waitForTimeout(600); await p.locator('.set-plist button', { hasText: "Delete Orbit's copies" }).first().click(); await p.waitForTimeout(300); } },
 ];
