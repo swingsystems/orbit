@@ -46,15 +46,12 @@ describe('privacy: excluded projects', () => {
     expect(() => ex.set('relative/path', true)).toThrow();
   });
 
-  it('never appear in search results', async () => {
-    const ex = fresh();
+  it('stay searchable: search is local, and "Don\'t send to AI" is about what leaves the computer', async () => {
     const byKey = new Map([['a', sess('a', '/work/pay', 'zebra invoice')], ['b', sess('b', '/work/shop', 'zebra cart')]]);
     const ix = new SearchIndex({ byKey }, { items: [{ id: 'h1', path: '/nope', title: 'zebra note', project: '/work/pay', dir: '/work/pay', kind: 'handoff', mtime: 1 }] });
-    ix.isExcluded = () => ex.matcher();
     await ix.refresh();
     expect(ix.search({ q: 'zebra' }).groups.map((g) => g.key ?? g.hid).sort()).toEqual(['a', 'b', 'h1']);
-    ex.set('/work/pay', true);
-    expect(ix.search({ q: 'zebra' }).groups.map((g) => g.key ?? g.hid)).toEqual(['b']);
+    expect(ix.projects({ q: 'zebra' }).projects.map((p) => p.cwd).sort()).toEqual(['/work/pay', '/work/shop']);
   });
 
   it('never get summaries, and existing ones are hidden', () => {

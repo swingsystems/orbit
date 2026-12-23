@@ -132,6 +132,7 @@ export interface ProjectDetail {
   continuation: { recommended: ContinueOption['id']; why: string; options: ContinueOption[]; brief: string; portable?: string; excluded?: boolean };
   excluded?: boolean;
 }
+export interface ProjectHit { cwd: string; sessions: number; notes: number; lastTs: number; best: { kind: string; key: string | null; text: string } }
 export interface Thresholds { fiveHour: number | null; week: number | null }
 export interface UsageReport {
   unit: 'tokens'; note: string;
@@ -192,6 +193,7 @@ export const api = {
   handoff: (id: string) => req<Handoff & { content: string }>('GET', `/api/handoff?id=${encodeURIComponent(id)}`),
   setHandoffRoots: (roots: string[]) => req<HandoffState>('POST', '/api/handoffs/roots', { roots }),
   rescanHandoffs: () => req<HandoffState>('POST', '/api/handoffs/rescan', {}),
+  projectSearch: (q: string) => req<{ projects: ProjectHit[]; terms: string[]; indexing: boolean }>('GET', `/api/v2/projects/search?q=${encodeURIComponent(q)}`),
   search: (p: { q: string; kinds?: HitKind[]; cwd?: string | null; since?: number }) => {
     const u = new URLSearchParams({ q: p.q });
     if (p.kinds?.length) u.set('kinds', p.kinds.join(','));

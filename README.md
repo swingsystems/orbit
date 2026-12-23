@@ -36,7 +36,7 @@ Orbit has four places. Everything 0.5 did is still there, under plainer names.
 What needs you, what is working, and what to pick up next. Agents waiting for an answer come first, with Claude's question; background agents parked for more than a week fold into "Waiting a long time". "While you were away" lists what finished since you last looked. When nothing needs you, the page is a box: describe the work, pick a project, press Start. The sidebar shows your token use for the last 5 hours and the week (what you used, never a guess at what is left).
 
 ### Projects
-Every folder Claude Code has worked in, with what it is doing now or last achieved. Each project has a page:
+Every folder Claude Code has worked in, with what it is doing now or last achieved. **Find a project** by name or by topic: type "finance" and you get projects named for it, then every project whose sessions, notes or summaries mention it, ranked, each with the line that matched. Each project has a page:
 
 - **Overview:** where it stands (from the latest AI summary, labelled as reported, with its source), what is still open, recent sessions, notes.
 - **Sessions, Files** (files Claude edited, by session), **Memory** (CLAUDE.md, saved memories, handoffs and plans), **Decisions** (each with its source message), **More** (plugins and MCP, usage, folder).
@@ -59,7 +59,7 @@ A session opens in the workbench: the conversation, a **Changes** tab with the e
 ### Settings
 Appearance, notifications (waiting for you, finished), AI summaries, storage (how long Claude Code keeps sessions, Orbit's archive), privacy, other tools (Codex, ChatGPT import), remote machines over ssh, plugins & MCP (MCP servers, plugins, skills, hooks, connectors), keyboard, about.
 
-**Privacy:** mark a project private and it is left out of search results, AI summaries and the text Orbit writes to start a new session. You can also delete Orbit's copies of a project's sessions; Claude Code's own files are never touched.
+**Privacy:** switch a project to **Don't send to AI** and Orbit never sends its sessions to Claude for summaries, and leaves its history out of the text it writes to start a new session. Search still covers everything: it runs on your computer. You can also delete Orbit's copies of a project's sessions; Claude Code's own files are never touched.
 
 ![Settings › Privacy](docs/screenshots/settings.jpg)
 
@@ -155,7 +155,7 @@ npm run demo
 - [x] Background sessions, cloud sessions and memory
 - [x] Remote machines over ssh
 - [x] Session → handoff note
-- [x] 2.0: Now, Projects, History, Settings; continue with context; usage windows; private projects
+- [x] 2.0: Now, Projects, History, Settings; continue with context; usage windows; "Don't send to AI" per project
 - [x] Decisions with sources, evidence labels, file version compare
 - [x] Other tools: Codex sessions (read-only) and ChatGPT export import
 

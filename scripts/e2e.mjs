@@ -142,22 +142,20 @@ try {
   check(secs.join('|') === 'Appearance|Notifications|AI summaries|Storage|Privacy|Other tools|Remote machines|Plugins & MCP|Keyboard|About', `Settings sections: ${secs.join(', ')}`);
   for (const sname of secs) { await page.locator('.settings .libnav button', { hasText: new RegExp(`^${sname}$`) }).click(); await page.waitForTimeout(350); }
   check(/not made by or affiliated with Anthropic/.test(await page.locator('.set-page').innerText()), 'About states Orbit is independent of Anthropic');
-  // Privacy: a private project never appears in search, summaries or the brief.
-  const srchBefore = await api('/api/search?q=rate');
-  check(srchBefore.body.groups.some((g) => g.cwd === acme), 'before: search finds acme-api');
+  // "Don't send to AI": never summarised, nothing from its history in the brief; still searchable (it is local).
   await page.locator('.settings .libnav button', { hasText: /^Privacy$/ }).click(); await page.waitForTimeout(500);
-  await page.getByLabel('Keep acme-api private').check(); await page.waitForTimeout(700);
+  await page.getByLabel("Don't send acme-api to AI").check(); await page.waitForTimeout(700);
   const after = await api('/api/search?q=rate');
-  check(!after.body.groups.some((g) => g.cwd === acme), 'private project left out of search results');
+  check(after.body.groups.some((g) => g.cwd === acme), '"Don\'t send to AI" project is still searchable');
   const idx2 = (await api('/api/index')).body;
   const acmeKeys = idx2.sessions.filter((x) => x.cwd === acme).map((x) => x.key);
-  check(!acmeKeys.some((k) => idx2.headlines?.[k]), 'private project has no AI summaries shown');
+  check(!acmeKeys.some((k) => idx2.headlines?.[k]), '"Don\'t send to AI" project has no AI summaries shown');
   const pd = (await api('/api/v2/project?cwd=' + encodeURIComponent(acme))).body;
-  check(pd.excluded && Object.keys(pd.summaries).length === 0 && !/Where things stand|Files changed|Still open/.test(pd.continuation.brief), 'private project brief carries none of its history');
+  check(pd.excluded && Object.keys(pd.summaries).length === 0 && !/Where things stand|Files changed|Still open/.test(pd.continuation.brief) && !/Where things stand|Files changed|Still open/.test(pd.continuation.portable), '"Don\'t send to AI" brief (and its portable copy) carries none of its history');
   const sumTry = await api('/api/summaries/run', { keys: acmeKeys });
-  check(sumTry.status !== 200 || sumTry.body.added === 0, 'private project sessions are never queued for summaries');
-  await page.getByLabel('Keep acme-api private').uncheck(); await page.waitForTimeout(700);
-  check((await api('/api/search?q=rate')).body.groups.some((g) => g.cwd === acme), 'making it public again restores search');
+  check(sumTry.status !== 200 || sumTry.body.added === 0, '"Don\'t send to AI" sessions are never queued for summaries');
+  await page.getByLabel("Don't send acme-api to AI").uncheck(); await page.waitForTimeout(700);
+  check(!!(await api('/api/v2/project?cwd=' + encodeURIComponent(acme))).body.continuation.brief.match(/Where things stand/), 'switching it off brings its history back into the brief');
   // Deleting Orbit's copies asks first (UI) and is refused without confirmation (API).
   const kept = idx2.sessions.find((x) => x.archive?.state === 'copy');
   const noConfirm = await page.evaluate(async (k) => (await fetch('/api/v2/archive/forget', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json', 'x-orbit': '1' }, body: JSON.stringify({ keys: [k] }) })).status, kept.key);
@@ -244,6 +242,20 @@ try {
   const dsug = (await api('/api/v2/project/objectives?cwd=' + encodeURIComponent(dp))).body.suggested[0];
   await api('/api/v2/objectives', { action: 'dismiss', id: dsug.id, cwd: dp, sessions: dsug.sessions });
   check(!(await api('/api/v2/project/objectives?cwd=' + encodeURIComponent(dp))).body.suggested.some((x) => x.id === dsug.id), '"Not related" is remembered');
+
+  // ---- Project search by topic: names first, then projects whose content mentions it ----------------
+  await page.goto(link.replace(/\/auth.*/, '/')); await page.waitForSelector('.side');
+  await page.locator('.side-nav button', { hasText: 'Projects' }).click(); await page.waitForTimeout(500);
+  await page.locator('.crumbs button', { hasText: /^Projects$/ }).click().catch(() => {}); await page.waitForTimeout(400);
+  await page.getByLabel('Find a project').fill('redis'); await page.waitForTimeout(1200);
+  const ment = await page.locator('.phits .phit').allInnerTexts();
+  check(ment.some((t) => /acme-api/.test(t) && /mention/.test(t)) && await page.locator('.phits mark').count() > 0, `typing a topic lists projects that mention it, with the matching line (${ment.length})`);
+  const ps = (await api('/api/v2/projects/search?q=redis')).body;
+  check(ps.projects[0]?.cwd === acme, 'the project that talks about it most ranks first');
+  check(!(await api('/api/v2/projects/search?q=edis')).body.projects.length, 'matches whole words, not the middle of one ("edis" finds nothing)');
+  await page.getByLabel('Find a project').fill('acme api'); await page.waitForTimeout(400);
+  check(await page.locator('.prow', { hasText: 'acme-api' }).count() >= 1, 'name search matches each word ("acme api" finds acme-api)');
+  await page.getByLabel('Find a project').fill('');
 
   // ---- Phase 5: other tools (Codex read from its files, ChatGPT from an import) -------------------
   const idx5 = (await api('/api/index')).body;
