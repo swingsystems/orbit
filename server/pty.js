@@ -118,13 +118,33 @@ class Term {
     ws.on('close', () => this.clients.delete(ws));
   }
 
+  /**
+   * Send a reply typed in Orbit's reply box. Wrapped as a bracketed paste so line breaks stay inside
+   * the message instead of submitting early, then Enter submits it. Only ever the user's own words.
+   */
+  reply(text) {
+    if (this.exited) throw new Error('This agent has stopped.');
+    this.proc.write(`\x1b[200~${text}\x1b[201~`);
+    setTimeout(() => { if (!this.exited) this.proc.write('\r'); }, 60);
+  }
+
+  /** Send one key the user picked (a numbered choice like 1, 2, 3, or Escape). */
+  key(k) {
+    if (this.exited) throw new Error('This agent has stopped.');
+    this.proc.write(k === 'escape' ? '\x1b' : k);
+  }
+
+  /** The tail of the screen as plain text, for spotting a permission question. */
+  screen(chars = 2500) { return stripAnsi(this.buffer.slice(-chars * 4)).slice(-chars); }
+
   kill() {
     this.closed = true;
     try { this.proc.kill(); } catch {}
     for (const c of this.clients) try { c.close(); } catch {}
   }
 
-  info() { return { id: this.id, title: this.title, cwd: this.cwd, exited: this.exited, createdAt: this.createdAt }; }
+  // pid lets the UI match this terminal to the live Claude Code session running in it.
+  info() { return { id: this.id, title: this.title, cwd: this.cwd, exited: this.exited, createdAt: this.createdAt, pid: this.exited ? null : this.proc?.pid ?? null }; }
 }
 
 /**
@@ -142,6 +162,17 @@ export function cleanEnv(src = process.env) {
     for (const k of ['ORBIT_USER_CLAUDE_CONFIG_DIR', 'ORBIT_HOME', 'ORBIT_DESKTOP_DIR', 'ORBIT_DISPLAY_HOME']) delete env[k];
   }
   return env;
+}
+
+// Remove terminal control sequences (colour, cursor moves, OSC titles) to leave readable text.
+export function stripAnsi(s) {
+  return s
+    .replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)/g, '')
+    .replace(/\x1b\[[0-9;?]*[ -\/]*[@-~]/g, (m) => (/[CG]$/.test(m) ? ' ' : /[ABEFHJKf]$/.test(m) ? '\n' : ''))
+    .replace(/\x1b[@-Z\\-_]/g, '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '')
+    .replace(/\n{3,}/g, '\n\n');
 }
 
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, Number.isFinite(n) ? Math.floor(n) : lo));

@@ -33,7 +33,9 @@ export function compact(n: number | null | undefined): string {
   return String(n);
 }
 
-export const ORIGIN_LABEL: Record<Origin, string> = { cli: 'Terminal', ide: 'IDE', desktop: 'Desktop', sdk: 'SDK', cloud: 'Cloud' };
+export const ORIGIN_LABEL: Record<Origin, string> = { cli: 'Terminal', ide: 'IDE', desktop: 'Desktop', sdk: 'SDK', cloud: 'Cloud', codex: 'Codex', chatgpt: 'ChatGPT' };
+/** Sessions from other tools: read-only in Orbit. */
+export const otherTool = (s: { origin: Origin }) => s.origin === 'codex' || s.origin === 'chatgpt';
 
 export function tildify(p: string | null, home?: string): string {
   if (!p) return 'Unknown folder';
@@ -76,3 +78,8 @@ export function sessionMatches(s: Session, q: string): boolean {
   const hay = `${s.displayTitle} ${s.firstPrompt ?? ''} ${s.lastPrompt ?? ''} ${s.cwd ?? ''} ${s.id} ${s.gitBranch ?? ''} ${s.model ?? ''}`.toLowerCase();
   return q.toLowerCase().split(/\s+/).every((w) => hay.includes(w));
 }
+
+/** A project's avatar: initials on a colour derived from its name (stable across sessions). */
+const AV = ['#5eead4', '#fbbf24', '#a5b4fc', '#f9a8d4', '#86efac', '#fdba74', '#93c5fd'];
+export const avatarColor = (n: string) => AV[[...n].reduce((a, c) => a + c.charCodeAt(0), 0) % AV.length];
+export const initials = (n: string) => (n.match(/[A-Za-z0-9]+/g) ?? ['?']).slice(-2).map((w) => w[0]).join('').toLowerCase().slice(0, 2);

@@ -2,6 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { eachLine, statSafe } from '../jsonl.js';
 import { cleanPrompt, contentText, truncate } from '../text.js';
+import { isCodexFile, loadCodexEvents, loadCodexSearchText } from './codex.js';
+import { isChatGPTFile, loadChatGPTEvents, loadChatGPTSearchText } from './chatgpt.js';
 
 const FILE_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 
@@ -53,8 +55,11 @@ export async function summarizeTranscript(file) {
     costUSD: null, linesAdded: null, linesRemoved: null,
     filesTouched: [],
     activeHours: [],
+    // Token use per hour and model: [hour, model, tokens (input + output + cache writes), cacheReads].
+    usage: [],
   };
   const files = new Set();
+  const buckets = new Map();
   const hours = new Set();
   await eachLine(file, (r) => {
     const ts = r.timestamp ? Date.parse(r.timestamp) : 0;
@@ -103,6 +108,13 @@ export async function summarizeTranscript(file) {
         s.tokens.output += u.output_tokens || 0;
         s.tokens.cacheRead += u.cache_read_input_tokens || 0;
         s.tokens.cacheWrite += u.cache_creation_input_tokens || 0;
+        if (ts) {
+          const k = `${Math.floor(ts / 3600000)}|${m.model || ''}`;
+          const b = buckets.get(k) || [0, 0];
+          b[0] += (u.input_tokens || 0) + (u.output_tokens || 0) + (u.cache_creation_input_tokens || 0);
+          b[1] += u.cache_read_input_tokens || 0;
+          buckets.set(k, b);
+        }
       }
       if (Array.isArray(m.content)) {
         for (const b of m.content) {
@@ -116,11 +128,15 @@ export async function summarizeTranscript(file) {
   });
   s.filesTouched = [...files].slice(0, 200);
   s.activeHours = [...hours].sort((a, b) => a - b).slice(-2000);
+  s.usage = [...buckets].map(([k, [t, cr]]) => { const [h, model] = k.split('|'); return [Number(h), model, t, cr]; }).sort((a, b) => a[0] - b[0]).slice(-5000);
   return s;
 }
 
 /** Full, display-ready event list for the transcript viewer. */
 export async function loadTranscriptEvents(file, { maxEvents = 3000 } = {}) {
+  // Other tools' sessions are read by their own adapters into the same event shape.
+  if (isCodexFile(file)) return loadCodexEvents(file, { maxEvents });
+  if (isChatGPTFile(file)) return loadChatGPTEvents(file, { maxEvents });
   const events = [];
   await eachLine(file, (r) => {
     if (events.length >= maxEvents) return false;
@@ -133,20 +149,48 @@ export async function loadTranscriptEvents(file, { maxEvents = 3000 } = {}) {
       if (b.type === 'text') {
         const text = r.type === 'user' ? cleanPrompt(b.text) : b.text;
         if (!text || r.isMeta) continue;
-        events.push({ kind: r.type, ts, text: truncate(text, 20000) });
+        events.push({ seq: events.length, uuid: r.uuid || null, kind: r.type, ts, text: truncate(text, 20000) });
       } else if (b.type === 'tool_use') {
-        events.push({ kind: 'tool_use', ts, name: b.name, input: truncate(JSON.stringify(b.input ?? {}, null, 2), 4000) });
+        events.push({ seq: events.length, uuid: r.uuid || null, kind: 'tool_use', ts, name: b.name, id: b.id || null, input: truncate(JSON.stringify(b.input ?? {}, null, 2), 4000) });
       } else if (b.type === 'tool_result') {
         const c = typeof b.content === 'string' ? b.content : contentText(b.content);
-        events.push({ kind: 'tool_result', ts, error: !!b.is_error, text: truncate(c || '', 4000) });
+        events.push({ seq: events.length, uuid: r.uuid || null, kind: 'tool_result', ts, error: !!b.is_error, forId: b.tool_use_id || null, text: truncate(c || '', 4000) });
       }
     }
   });
   return events;
 }
 
+/**
+ * Earlier versions of files Claude edited in this session, from Claude Code's file history.
+ * Transcripts carry `file-history-snapshot` records mapping each tracked file to a stored backup
+ * (`<claudeDir>/file-history/<sessionId>/<backupFileName>`). Index only: paths, versions, times and
+ * whether the backup still exists. File contents are read on demand, never copied.
+ */
+export async function loadFileVersions(file, { sessionId, claudeDir } = {}) {
+  const seen = new Map();
+  await eachLine(file, (r) => {
+    const backups = r.snapshot && r.snapshot.trackedFileBackups;
+    if (!backups || typeof backups !== 'object') return;
+    for (const [p, b] of Object.entries(backups)) {
+      if (!b || typeof b.backupFileName !== 'string' || !/^[\w.@-]+$/.test(b.backupFileName)) continue;
+      const k = `${p}\0${b.version}`;
+      if (seen.has(k)) continue;
+      const stored = claudeDir && sessionId ? path.join(claudeDir, 'file-history', sessionId, b.backupFileName) : null;
+      seen.set(k, {
+        path: p, version: Number(b.version) || 0, backup: b.backupFileName,
+        at: b.backupTime ? Date.parse(b.backupTime) : 0, messageId: r.messageId || null,
+        available: !!(stored && statSafe(stored)),
+      });
+    }
+  }, { only: /^\{"type":"file-history-snapshot"/ });
+  return [...seen.values()].sort((a, b) => a.path.localeCompare(b.path) || a.version - b.version);
+}
+
 /** What search needs from a transcript: your prompts and Claude's replies (no tool output), in order. */
 export async function loadSearchText(file, { maxChars = 50000 } = {}) {
+  if (isCodexFile(file)) return loadCodexSearchText(file, { maxChars });
+  if (isChatGPTFile(file)) return loadChatGPTSearchText(file, { maxChars });
   const out = [];
   await eachLine(file, (r) => {
     if ((r.type !== 'user' && r.type !== 'assistant') || r.isSidechain || r.isMeta || r.toolUseResult) return;

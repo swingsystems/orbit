@@ -31,7 +31,7 @@ export function Agents() {
       <section className="ag-main">
         <header className="ag-head">
           <div>
-            <p className="eyebrow">Background sessions</p>
+            <p className="eyebrow">Background agents</p>
             <h1>{jobs == null ? 'Loading…' : jobs.length === 0 ? 'Nothing running in the background' : <>{counts.working} working{counts.needs ? <span className="hero-wait">, {counts.needs} need you</span> : null}</>}</h1>
           </div>
           <button className="ghost small" onClick={() => load(true)}>Refresh</button>

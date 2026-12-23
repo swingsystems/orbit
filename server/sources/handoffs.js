@@ -22,7 +22,7 @@ export function readConfig() {
 export function writeConfig(patch) {
   ensureOrbitDir();
   const next = { ...readConfig(), ...patch };
-  const tmp = CONFIG() + '.tmp';
+  const tmp = CONFIG() + `.${process.pid}.${Math.random().toString(36).slice(2, 8)}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(next, null, 2), { mode: 0o600 });
   fs.renameSync(tmp, CONFIG());
   return next;

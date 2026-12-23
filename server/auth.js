@@ -32,7 +32,7 @@ export class Auth {
   }
 
   save() {
-    const tmp = this.file + '.tmp';
+    const tmp = this.file + `.${process.pid}.${Math.random().toString(36).slice(2, 8)}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify(Object.fromEntries(this.sessions)), { mode: 0o600 });
     fs.renameSync(tmp, this.file);
   }

@@ -1,3 +1,4 @@
+import { PanelShell } from './PanelShell';
 import { useEffect, useState } from 'react';
 import { api, type ArchiveStatus, type Session } from '../api';
 import { useOrbit } from '../ctx';
@@ -58,7 +59,7 @@ export function ArchivedBanner({ s: opened }: { s: Session }) {
   );
 }
 
-export function ArchivePanel({ onClose }: { onClose: () => void }) {
+export function ArchivePanel({ onClose, inline }: { onClose: () => void; inline?: boolean }) {
   const o = useOrbit();
   const [st, setSt] = useState<ArchiveStatus | null>(o.data.archive ?? null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -69,7 +70,7 @@ export function ArchivePanel({ onClose }: { onClose: () => void }) {
     return () => clearInterval(t);
   }, [st?.running]);
   useEffect(() => {
-    const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    const k = (e: KeyboardEvent) => !inline && e.key === 'Escape' && onClose();
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
   }, [onClose]);
@@ -88,12 +89,11 @@ export function ArchivePanel({ onClose }: { onClose: () => void }) {
   const ratio = st.bytes ? Math.round(st.originalBytes / st.bytes) : 0;
 
   return (
-    <div className="modal-veil" onMouseDown={onClose}>
-      <div className="modal" role="dialog" aria-label="Transcript archive" onMouseDown={(e) => e.stopPropagation()}>
+    <PanelShell inline={inline} onClose={onClose} label="Transcript archive">
         <header className="modal-head arch">
           <ArchiveIcon size={18} />
           <h2>Transcript archive</h2>
-          <button className="iconbtn" onClick={onClose} aria-label="Close">✕</button>
+          {!inline && <button className="iconbtn" onClick={onClose} aria-label="Close">✕</button>}
         </header>
         <p>Claude Code deletes transcripts after {o.data.retention.days} days. Orbit keeps a compressed copy of each one, so you can still read, search and resume old sessions.</p>
 
@@ -132,7 +132,6 @@ export function ArchivePanel({ onClose }: { onClose: () => void }) {
           <button disabled={!!busy || st.running} onClick={now}>{busy === 'now' || st.running ? 'Backing up…' : 'Back up now'}</button>
           <button className="primary" disabled={!!busy || !st.onlyHere} onClick={all}>{busy === 'all' ? 'Restoring…' : st.onlyHere ? `Restore ${st.onlyHere} to Claude Code` : 'Nothing to restore'}</button>
         </footer>
-      </div>
-    </div>
+    </PanelShell>
   );
 }

@@ -9,6 +9,7 @@ import { SessionPane } from './SessionPane';
 import { FolderToolkit } from '../components/FolderToolkit';
 import { bytes as archBytes } from '../components/Archive';
 import { ExportHandoff } from '../components/ExportHandoff';
+import { ProjectContext } from '../components/ProjectContext';
 import { ORIGIN_LABEL, ago, compact, duration, sessionMatches, status, tildify, usd, when } from '../util';
 
 const PER_PROJECT = 6;
@@ -35,7 +36,7 @@ export function Workspace() {
   }, [activeSession?.key, activeSession?.lastActiveAt]);
 
   return (
-    <div className={`ws ${infoOpen ? 'info-open' : ''}`}>
+    <div className={`ws ${infoOpen ? 'info-open' : ''} ${active ? '' : 'nothing-open'}`}>
       <Tree activeProject={activeProjectCwd ?? null} activeKey={activeSessionKey} />
       <section className="ws-center">
         <nav className="tabbar" role="tablist">
@@ -47,7 +48,7 @@ export function Workspace() {
         <div className="ws-stage">
           {o.terms.map((t) => <TermView key={t.id} term={t} active={active?.type === 'term' && active.id === t.id} />)}
           {active?.type === 'session' && (
-            <div className="stage-pane"><SessionPane d={details[active.key] ?? null} err={errs[active.key] ?? null} initialFind={o.sessionFind[active.key]} /></div>
+            <div className="stage-pane"><SessionPane d={details[active.key] ?? null} err={errs[active.key] ?? null} initialFind={o.sessionFind[active.key]} jump={o.sessionSeq[active.key]} /></div>
           )}
           {active?.type === 'project' && <div className="stage-pane"><ProjectPane cwd={active.cwd} /></div>}
           {!active && (
@@ -310,7 +311,7 @@ function ProjectPane({ cwd }: { cwd: string }) {
               <td className="dim">{ago(s.lastActiveAt)}</td>
               <td className="num">{s.prompts || s.userTurns || '—'}</td>
               <td className="num">{usd(s.costUSD)}</td>
-              <td onClick={(e) => e.stopPropagation()}>{s.resumable && <button className="small" disabled={!o.canTerm} onClick={() => o.resume(s)}>Resume</button>}</td>
+              <td onClick={(e) => e.stopPropagation()}>{s.resumable && !s.live && <button className="small" disabled={!o.canTerm} onClick={() => o.resume(s)}>Resume</button>}</td>
             </tr>
           ))}
         </tbody>
@@ -341,6 +342,7 @@ function InfoPanel({ s, d, projectCwd }: { s?: Session; d?: SessionDetail; proje
               <dt>Last active</dt><dd>{ago(p.lastActiveAt)}</dd>
             </dl>
             <HandoffList cwd={p.cwd} />
+            <ProjectContext cwd={p.cwd} />
           </>
         ) : <p className="dim pad">Open a session to see its details here.</p>}
       </aside>
@@ -359,9 +361,12 @@ function InfoPanel({ s, d, projectCwd }: { s?: Session; d?: SessionDetail; proje
       <Clip as="h3" text={s.displayTitle} lines={4} />
       <p className="mono dim wrap">{tildify(s.cwd, o.home)}{s.gitBranch && <span className="branch"> ⎇ {s.gitBranch}</span>}</p>
       <div className="info-actions">
-        {s.resumable && <button className="primary" disabled={!o.canTerm} onClick={() => o.resume(s)}>{s.archive?.state === 'only' ? 'Restore and resume' : 'Resume in terminal'}</button>}
+        {s.resumable && !s.live && <button className="primary" disabled={!o.canTerm} onClick={() => o.resume(s)}>{s.archive?.state === 'only' ? 'Restore and resume' : 'Resume in terminal'}</button>}
         {s.archive?.state === 'only' && <p className="note">Claude Code deleted this transcript. Orbit kept a copy and puts it back when you resume.</p>}
-        {!s.resumable && <p className="note">{s.origin === 'desktop' ? 'Continue this one in the Claude Desktop app.' : s.cwdExists ? 'Transcript deleted by Claude Code. Start fresh with context instead:' : 'Folder no longer exists.'}</p>}
+        {!s.resumable && <p className="note">{s.origin === 'desktop' ? 'Continue this one in the Claude Desktop app.'
+          : s.origin === 'codex' ? `This ran in Codex. Orbit only reads it: continue it in Codex${s.cwdExists ? ', or start a Claude session with its context:' : '.'}`
+          : s.origin === 'chatgpt' ? 'Imported from ChatGPT. Orbit only reads it; continue it in ChatGPT.'
+          : s.cwdExists ? 'Transcript deleted by Claude Code. Start fresh with context instead:' : 'Folder no longer exists.'}</p>}
         {s.cwdExists && <button disabled={!o.canTerm} onClick={() => o.newHere(s.cwd, handoffPrompt(s))}>New session with this context</button>}
         <div className="row-actions">
           {s.cwdExists && <button className="small" disabled={!o.canTerm} onClick={() => o.shellHere(s.cwd)}>Shell</button>}
@@ -372,6 +377,9 @@ function InfoPanel({ s, d, projectCwd }: { s?: Session; d?: SessionDetail; proje
         </div>
         {exporting && <ExportHandoff s={s} onClose={() => setExporting(false)} />}
       </div>
+      <HandoffList cwd={s.cwd} />
+      {!s.machine && <ProjectContext cwd={s.cwd} s={s} onNote={() => setExporting(true)} />}
+      <p className="eyebrow info-details">Details</p>
       <dl className="kv">
         <dt>Started</dt><dd>{when(s.startedAt)}</dd>
         <dt>Last active</dt><dd>{ago(s.lastActiveAt)}</dd>
@@ -390,13 +398,12 @@ function InfoPanel({ s, d, projectCwd }: { s?: Session; d?: SessionDetail; proje
         <span className="eyebrow">Session id</span>
         <button className="copy mono" onClick={() => copy('id', s.id)}>{copied === 'id' ? 'Copied' : s.id}</button>
       </div>
-      {s.resumable && (
+      {s.resumable && !s.live && (
         <div className="copyrow">
           <span className="eyebrow">Resume from any terminal</span>
           <button className="copy mono" onClick={() => copy('cmd', cmd)} title="Copies the full command">{copied === 'cmd' ? 'Copied' : host ? cmd : `${pre}cd ${JSON.stringify(tildify(s.cwd, o.home))} && claude --resume ${s.id}`}</button>
         </div>
       )}
-      <HandoffList cwd={s.cwd} />
     </aside>
   );
 }
@@ -407,7 +414,7 @@ function HandoffList({ cwd }: { cwd: string | null | undefined }) {
   if (!list.length) return null;
   return (
     <div className="hlinks">
-      <p className="eyebrow">Handoffs in this folder · {list.length}</p>
+      <p className="eyebrow">Handoffs in this project · {list.length}</p>
       {list.slice(0, 5).map((h) => (
         <div key={h.id} className="hlink">
           <button className="hlink-main" onClick={() => o.openHandoff(h)}>
@@ -422,6 +429,7 @@ function HandoffList({ cwd }: { cwd: string | null | undefined }) {
 }
 
 export function handoffPrompt(s: Session) {
-  return `Continue from a previous Claude Code session in this folder (id ${s.id}${s.displayTitle ? `, "${s.displayTitle.slice(0, 120)}"` : ''}). `
+  const tool = s.origin === 'codex' ? 'Codex' : s.origin === 'chatgpt' ? 'ChatGPT' : 'Claude Code';
+  return `Continue from a previous ${tool} session in this folder (id ${s.id}${s.displayTitle ? `, "${s.displayTitle.slice(0, 120)}"` : ''}). `
     + `Its last request was: "${(s.lastPrompt ?? s.firstPrompt ?? '').slice(0, 600)}". Check the folder state and ask me what to pick up first.`;
 }

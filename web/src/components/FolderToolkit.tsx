@@ -21,7 +21,7 @@ export function FolderToolkit({ cwd }: { cwd: string }) {
         {skills.length > 0 && <><dt>Skills</dt><dd className="mono">{names(skills)}</dd></>}
         {hooks.length > 0 && <><dt>Hooks</dt><dd className="mono">{names(hooks)}</dd></>}
       </dl>
-      <button className="linkish" onClick={() => o.setPage('toolkit')}>Everything Claude can use →</button>
+      <button className="linkish" onClick={() => o.openSettings('tools')}>Everything Claude can use →</button>
     </div>
   );
 }

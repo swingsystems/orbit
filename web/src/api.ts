@@ -1,4 +1,4 @@
-export type Origin = 'cli' | 'ide' | 'desktop' | 'sdk' | 'cloud';
+export type Origin = 'cli' | 'ide' | 'desktop' | 'sdk' | 'cloud' | 'codex' | 'chatgpt';
 
 export interface Live { pid: number; cwd: string | null; name: string | null; status: string; startedAt: number; updatedAt: number }
 export interface Tokens { input: number; output: number; cacheRead: number; cacheWrite: number }
@@ -17,7 +17,10 @@ export interface Session {
   activeHours?: number[];
   archive?: { state: 'copy' | 'only'; at: number; bytes: number; gzBytes: number; files: number } | null;
   machine?: string; remoteCwd?: string | null;
+  provider?: ProviderId; capabilities?: Capabilities;
+  codex?: { archived: boolean; app: string | null } | null;
 }
+export type ProviderId = 'claude-code' | 'claude-desktop' | 'remote' | 'codex' | 'chatgpt';
 export interface Machine {
   name: string; host: string; command: string; checking: boolean; ok: boolean | null; error: string | null; at: number; sessions: number;
   machine: { hostname: string; platform: string; version: string } | null;
@@ -75,11 +78,12 @@ export interface IndexData {
   headlines?: Record<string, string>;
   account?: Account | null;
   home?: string;
+  version?: string | null;
   archive?: ArchiveStatus;
   machines?: Machine[];
 }
 
-export interface TEvent { kind: 'user' | 'assistant' | 'tool_use' | 'tool_result'; ts: number; text?: string; name?: string; input?: string; error?: boolean }
+export interface TEvent { seq: number; uuid?: string | null; kind: 'user' | 'assistant' | 'tool_use' | 'tool_result'; ts: number; text?: string; name?: string; input?: string; error?: boolean }
 export interface SessionDetail extends Session {
   transcriptPath: string | null; events: TEvent[] | null; summary: Summary | null; filesTouched: string[]; promptLog: { ts: number; text: string }[] | null;
 }
@@ -108,7 +112,42 @@ export interface SearchGroup {
   count: number; score: number; lastTs: number; hits: { kind: HitKind; ts: number; text: string }[];
 }
 export interface SearchResult { groups: SearchGroup[]; total: number; matches: number; terms: string[]; ms: number; docs: number; chars: number; indexing: boolean }
-export interface TermInfo { id: string; title: string; cwd: string; exited: boolean; createdAt: number }
+export type OutcomeLabel = 'verified' | 'reported' | 'needs-review' | 'accepted';
+export interface Source { seq: number; uuid: string | null; ts: number; kind: 'user' | 'assistant'; score: number; excerpt: string }
+export interface Check { seq: number; cmd: string; ok: boolean; exit: number; kinds: string[]; masked: boolean; ts: number }
+export interface Outcome { id: string; text: string; label: OutcomeLabel; auto: OutcomeLabel; why: string; evidence: { seq: number; cmd: string; ok: boolean; exit: number } | null; markedAt: number | null; source: Source | null }
+export interface Evidence { outcomes: Outcome[]; decisions: { text: string; source: Source | null }[]; checks: Check[]; writes: number; outline: { seq: number; ts: number; text: string }[]; stale?: boolean; excluded?: boolean }
+export interface Decision { id: string; text: string; sources: (Source & { key: string; title: string })[]; firstAt: number; lastAt: number; state: 'proposed' | 'accepted' | 'superseded' | 'corrected'; correction: string | null; supersededBy: string | null; markedAt: number | null }
+export interface DiffLine { t: ' ' | '-' | '+'; a?: number; b?: number; s: string }
+export interface Compare { path: string; from: { label: string; at: number; text?: string; error?: string }; to: { label: string; at: number | null; text?: string; error?: string }; diff: { tooBig: boolean; hunks: { lines: DiffLine[] }[]; added: number; removed: number } | null; accepted: { version: number | 'now'; at: number } | null }
+export interface Overlap { file: string; cwd: string | null; live: number; sessions: { key: string; title: string; live: boolean; lastActiveAt: number }[] }
+export interface Objective { id: string; name: string; sessions: string[]; why?: { files: string[]; words: string[] }; lastAt?: number; at?: number }
+export interface FileVersion { path: string; version: number; backup: string; at: number; messageId: string | null; available: boolean }
+export interface ContinueOption { id: 'running' | 'resume' | 'note' | 'new'; available: boolean; label: string; evidence: string[]; unavailable?: string | null; sessionKey?: string; noteId?: string; title?: string }
+export interface ProjectDetail {
+  project: Project; sessions: Session[]; summaries: Record<string, Summary>; notes: Handoff[];
+  memory: { instructions: MemFile[]; notes: MemFile[]; index: MemFile | null } | null;
+  usage: { week: number; fiveHour: number; cacheReads: number; byModel: { model: string; tokens: number; share: number }[]; codexWeek?: number };
+  outputs: { path: string; rel: string; name: string; inside: boolean; lastAt: number; sessions: string[] }[];
+  continuation: { recommended: ContinueOption['id']; why: string; options: ContinueOption[]; brief: string; portable?: string; excluded?: boolean };
+  excluded?: boolean;
+}
+export interface Thresholds { fiveHour: number | null; week: number | null }
+export interface UsageReport {
+  unit: 'tokens'; note: string;
+  fiveHour: { tokens: number; cacheReads: number; busiestThisWeek: number; bySession: { key: string; title: string; tokens: number; share: number }[] };
+  week: { tokens: number; cacheReads: number; byProject: { cwd: string | null; name: string; tokens: number; share: number }[]; byModel: { model: string; tokens: number; share: number }[] };
+  hourly: number[]; thresholds: Thresholds; over: { fiveHour: boolean; week: boolean };
+  otherTools?: { provider: ProviderId; label: string; weekTokens: number; note: string }[];
+}
+export interface Capabilities { resume: boolean; reply: 'orbit-terminal' | 'none'; live: boolean; conversation: boolean; versions: boolean; usage: 'tokens' | 'none'; summarize?: 'auto' | 'on-request'; projectFolder?: boolean }
+export interface Sources {
+  codex: { found: boolean; enabled: boolean; sessions: number; helpers: number; unreadable: number; zstd: boolean };
+  chatgpt: { conversations: number; importedAt: number | null };
+  providers: { id: ProviderId; label: string; note?: string; capabilities: Capabilities }[];
+}
+export interface ImportResult { added: number; updated: number; skippedEmpty: number; total: number; sources: Sources }
+export interface TermInfo { id: string; title: string; cwd: string; exited: boolean; createdAt: number; pid?: number | null }
 
 async function req<T>(method: string, url: string, body?: unknown): Promise<T> {
   const res = await fetch(url, {
@@ -126,6 +165,25 @@ export const api = {
   index: () => req<IndexData>('GET', '/api/index'),
   session: (key: string) => req<SessionDetail>('GET', `/api/session?key=${encodeURIComponent(key)}`),
   terminals: () => req<TermInfo[]>('GET', '/api/terminals'),
+  usage: () => req<UsageReport>('GET', '/api/v2/usage'),
+  sources: () => req<Sources>('GET', '/api/v2/sources'),
+  setSources: (b: { codex: boolean }) => req<Sources>('POST', '/api/v2/sources', b),
+  removeChatGPT: () => req<{ removed: number; sources: Sources }>('POST', '/api/v2/import/chatgpt/remove', { confirm: true }),
+  importChatGPT: async (file: File): Promise<ImportResult> => {
+    // Raw bytes: the export can be large, and the server reads zip or JSON itself.
+    const res = await fetch('/api/v2/import/chatgpt', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/octet-stream', 'x-orbit': '1' }, body: file });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error((data as { error?: string }).error || (res.status === 413 ? 'That file is over 512 MB. Unzip the export and choose conversations.json instead.' : `${res.status} ${res.statusText}`));
+    return data as ImportResult;
+  },
+  project: (cwd: string) => req<ProjectDetail>('GET', `/api/v2/project?cwd=${encodeURIComponent(cwd)}`),
+  versions: (key: string) => req<{ versions: FileVersion[] }>('GET', `/api/v2/session/versions?key=${encodeURIComponent(key)}`),
+  prefs: () => req<{ usageThresholds: Thresholds }>('GET', '/api/v2/prefs'),
+  setPrefs: (b: { usageThresholds: Thresholds }) => req<{ usageThresholds: Thresholds }>('POST', '/api/v2/prefs', b),
+  reviews: () => req<{ since: number; acks: Record<string, number> }>('GET', '/api/v2/reviews'),
+  markSeen: (b: { keys: string[] } | { all: true }) => req<{ ok: boolean }>('POST', '/api/v2/reviews', b),
+  replyTerm: (id: string, b: { text: string } | { key: string }) => req<{ ok: boolean }>('POST', `/api/terminals/${encodeURIComponent(id)}/reply`, b),
+  termScreen: (id: string) => req<{ text: string; exited: boolean }>('GET', `/api/terminals/${encodeURIComponent(id)}/screen`),
   openTerminal: (b: { mode: 'resume' | 'new' | 'shell' | 'handoff' | 'attach' | 'cloud'; key?: string; cwd?: string | null; prompt?: string; id?: string; action?: 'new' | 'attach' | 'teleport'; ref?: string }) => req<TermInfo>('POST', '/api/terminals', b),
   closeTerminal: (id: string) => req('DELETE', `/api/terminals/${id}`),
   reveal: (path: string) => req('POST', '/api/reveal', { path }),
@@ -166,5 +224,17 @@ export const api = {
   addMachine: (b: { name: string; host: string; command: string }) => req<Machine[]>('POST', '/api/machines', b),
   refreshMachine: (name: string) => req<Machine[]>('POST', `/api/machines/${encodeURIComponent(name)}/refresh`, {}),
   removeMachine: (name: string) => req<Machine[]>('DELETE', `/api/machines/${encodeURIComponent(name)}`),
+  evidence: (key: string) => req<Evidence>('GET', `/api/v2/session/evidence?key=${encodeURIComponent(key)}`),
+  markOutcome: (key: string, text: string, state: 'accepted' | 'needs-review' | null) => req<{ ok: boolean }>('POST', '/api/v2/outcomes', { key, text, state }),
+  decisions: (cwd: string) => req<{ decisions: Decision[]; unsourced: number; excluded?: boolean }>('GET', `/api/v2/project/decisions?cwd=${encodeURIComponent(cwd)}`),
+  markDecision: (b: { id: string; cwd: string; text: string; action: 'accept' | 'supersede' | 'correct' | 'reset'; correction?: string; supersededBy?: string }) => req<{ ok: boolean }>('POST', '/api/v2/decisions', b),
+  compare: (key: string, path: string, version: number) => req<Compare>('GET', `/api/v2/session/compare?key=${encodeURIComponent(key)}&path=${encodeURIComponent(path)}&version=${version}`),
+  acceptVersion: (key: string, path: string, version: number | 'now' | null) => req<{ ok: boolean }>('POST', '/api/v2/versions/accept', { key, path, version }),
+  overlaps: (cwd?: string) => req<{ overlaps: Overlap[] }>('GET', `/api/v2/overlaps${cwd ? `?cwd=${encodeURIComponent(cwd)}` : ''}`),
+  objectives: (cwd: string) => req<{ suggested: Objective[]; confirmed: Objective[] }>('GET', `/api/v2/project/objectives?cwd=${encodeURIComponent(cwd)}`),
+  setObjective: (b: { action: 'confirm' | 'dismiss' | 'rename' | 'delete'; id: string; cwd: string; name?: string; sessions?: string[] }) => req<{ ok: boolean }>('POST', '/api/v2/objectives', b),
+  privacy: () => req<{ exclusions: { cwd: string; at: number }[] }>('GET', '/api/v2/privacy'),
+  setPrivacy: (cwd: string, excluded: boolean) => req<{ exclusions: { cwd: string; at: number }[] }>('POST', '/api/v2/privacy', { cwd, excluded }),
+  forgetArchive: (b: { keys: string[] } | { project: string }) => req<{ sessions: number; files: number; bytes: number }>('POST', '/api/v2/archive/forget', { ...b, confirm: true }),
   setRetention: (days: number) => req<IndexData['retention'] & { backup: string }>('POST', '/api/retention', { days }),
 };

@@ -10,12 +10,12 @@ import open from 'open';
 import { Auth } from './auth.js';
 import { Indexer } from './indexer.js';
 import { TermManager, ptyAvailable, ptyLoadError, which } from './pty.js';
-import { loadTranscriptEvents } from './sources/transcripts.js';
+import { loadFileVersions, loadTranscriptEvents } from './sources/transcripts.js';
 import { HandoffIndex } from './handoffIndex.js';
 import { SearchIndex } from './search.js';
 import { Summarizer } from './summarize.js';
 import { readHandoffContent } from './sources/handoffs.js';
-import { claudeDirs } from './config.js';
+import { claudeDirs, orbitDir } from './config.js';
 import { readAccount } from './sources/account.js';
 import { readToolkit, McpStatus } from './sources/toolkit.js';
 import { Archive } from './archive.js';
@@ -24,15 +24,29 @@ import { readJobs, runClaude, JobStatus, JOB_ID } from './sources/jobs.js';
 import { readMemory, readMemoryFile, memoryMeta } from './sources/memory.js';
 import { Remotes } from './remote.js';
 import { readConfig, writeConfig } from './sources/handoffs.js';
+import { withProvider, capabilitiesOf, providerOf, PROVIDERS } from './providers.js';
+import { importChatGPT, removeImports } from './sources/chatgpt.js';
+import { zstdAvailable } from './sources/codex.js';
+import { Workbook } from './store.js';
+import { usageReport } from './usage.js';
+import { continuation, projectOutputs } from './continuation.js';
+import { Exclusions } from './privacy.js';
+import { EventCache, sessionEvidence, projectDecisions, hash } from './continuity.js';
+import { overlaps } from './evidence.js';
+import { suggestObjectives } from './objectives.js';
+import { backupPath, diffLines, readSide } from './versions.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const webDir = path.join(here, '..', 'dist', 'web');
 const REFRESH_MS = 4000;
+const VERSION = (() => { try { return JSON.parse(fs.readFileSync(path.join(here, '..', 'package.json'), 'utf8')).version; } catch { return null; } })();
 const ARCHIVE_MS = 10 * 60 * 1000;
 
 export async function startServer({ port = 4777, openBrowser = true } = {}) {
   const auth = new Auth();
   const archive = new Archive();
+  // Orbit's own record of what the user tells it (accepted, reviewed, decisions…). Used from 2.0 Phase 1.
+  const workbook = new Workbook(path.join(orbitDir, 'workbook'));
   const indexer = new Indexer(archive);
   const remotes = new Remotes();
   /** A session from this computer or from a remote machine. */
@@ -44,10 +58,16 @@ export async function startServer({ port = 4777, openBrowser = true } = {}) {
   const summaries = new Summarizer(indexer);
   const search = new SearchIndex(indexer, handoffs, summaries);
   summaries.onChange = () => { search.builtAt = 0; };
+  // Privacy: excluded projects never reach search results, summaries or continuation briefs.
+  const exclusions = new Exclusions(workbook);
+  summaries.isExcluded = (cwd) => exclusions.has(cwd);
+  search.isExcluded = () => exclusions.matcher();
   archive.onChange = () => { indexer.refresh().then(() => { search.builtAt = 0; }).catch(() => {}); };
   search.refresh();
 
   const app = Fastify({ logger: false, bodyLimit: 1024 * 1024 });
+  // Raw uploads (a ChatGPT export) arrive as bytes; only routes that raise bodyLimit accept large ones.
+  app.addContentTypeParser('application/octet-stream', { parseAs: 'buffer' }, (req, body, done) => done(null, body));
   await app.register(fastifyCookie);
   await app.register(fastifyWs);
 
@@ -89,6 +109,7 @@ export async function startServer({ port = 4777, openBrowser = true } = {}) {
     archive: archive.status(),
     account: claudeDirs()[0] ? readAccount(claudeDirs()[0]) : null,
     home: process.env.ORBIT_DISPLAY_HOME || os.homedir(),
+    version: VERSION,
   }));
 
   app.get('/api/session', async (req, reply) => {
@@ -99,7 +120,246 @@ export async function startServer({ port = 4777, openBrowser = true } = {}) {
     }
     const events = s.transcript ? await loadTranscriptEvents(s.transcript) : null;
     const { configDir, ...rest } = s;
-    return { ...rest, transcript: !!s.transcript, transcriptPath: s.transcript, events, summary: summaries.get(s) };
+    return { ...withProvider(rest), transcript: !!s.transcript, transcriptPath: s.transcript, events, summary: summaries.get(s) };
+  });
+
+  // ---- 2.0 additions (existing /api routes stay unchanged) ---------------------------
+  // Usage meter: what you used, where it went; never a guess at the provider's limit.
+  app.get('/api/v2/usage', async () => {
+    const names = new Map(indexer.state.projects.map((p) => [p.cwd || '', p.name]));
+    const t = workbook.get('prefs', 'usage-thresholds') || {};
+    // Claude's meter counts Claude only. Other tools have their own limits, so they are reported beside it, never added in.
+    const all = indexer.all();
+    const report = usageReport(all.filter((s) => !['codex', 'chatgpt'].includes(providerOf(s))), { thresholds: { fiveHour: t.fiveHour, week: t.week }, names });
+    const weekStart = Math.floor(Date.now() / 3600000) - 167;
+    const codex = all.filter((s) => providerOf(s) === 'codex').reduce((n, s) => n + (s.usage || []).filter(([h]) => h >= weekStart).reduce((m, u) => m + u[2], 0), 0);
+    report.otherTools = codex ? [{ provider: 'codex', label: 'Codex', weekTokens: codex, note: 'Recorded in Codex\'s own session files. Counted separately: Codex has its own limits at OpenAI.' }] : [];
+    return report;
+  });
+  app.get('/api/v2/prefs', async () => ({ usageThresholds: pickThresholds(workbook.get('prefs', 'usage-thresholds')) }));
+  app.post('/api/v2/prefs', async (req, reply) => {
+    const u = req.body?.usageThresholds;
+    if (!u || typeof u !== 'object') return reply.code(400).send({ error: 'Nothing to save' });
+    const ok = (v) => v == null || (Number.isFinite(v) && v > 0 && v < 1e12);
+    if (!ok(u.fiveHour) || !ok(u.week)) return reply.code(400).send({ error: 'Thresholds must be positive numbers of tokens' });
+    workbook.put('prefs', { id: 'usage-thresholds', fiveHour: u.fiveHour ?? null, week: u.week ?? null });
+    return { usageThresholds: pickThresholds(workbook.get('prefs', 'usage-thresholds')) };
+  });
+  // "What changed since you last looked": a review mark plus per-item acknowledgements.
+  app.get('/api/v2/reviews', async () => {
+    let mark = workbook.get('prefs', 'review-mark');
+    // First visit: show the last day, not the whole history and not nothing.
+    if (!mark) mark = workbook.put('prefs', { id: 'review-mark', since: Date.now() - 24 * 3600e3 });
+    const acks = {};
+    for (const r of workbook.list('reviews')) acks[r.id] = r.at;
+    return { since: mark.since, acks };
+  });
+  app.post('/api/v2/reviews', async (req, reply) => {
+    const b = req.body || {};
+    if (b.all === true) {
+      workbook.put('prefs', { id: 'review-mark', since: Date.now() });
+      for (const r of workbook.list('reviews')) workbook.del('reviews', r.id);
+      return { ok: true };
+    }
+    const keys = Array.isArray(b.keys) ? b.keys.filter((k) => typeof k === 'string' && k.length < 300).slice(0, 500) : [];
+    if (!keys.length) return reply.code(400).send({ error: 'No items to mark as seen' });
+    for (const k of keys) workbook.put('reviews', { id: k });
+    return { ok: true };
+  });
+
+  // One project's page: sessions, where it stands, outputs, knowledge, usage, and how to continue.
+  app.get('/api/v2/project', async (req, reply) => {
+    const cwd = String(req.query.cwd || '');
+    const project = indexer.state.projects.find((p) => p.cwd === cwd);
+    if (!cwd || !project) return reply.code(404).send({ error: 'Project not found' });
+    const full = indexer.all().filter((x) => x.cwd === cwd);
+    const excluded = exclusions.has(cwd);
+    const light = indexer.state.sessions.filter((x) => x.cwd === cwd);
+    const sums = {};
+    for (const x of full) { const sm = summaries.get(x); if (sm) sums[x.key] = sm; }
+    const notes = (handoffs.state().items || []).filter((h) => h.project === cwd);
+    const group = memory().groups.find((g) => g.cwd === cwd) || null;
+    // Claude usage only, like the meter; Codex tokens in this project are reported beside it.
+    const u = usageReport(full.filter((x) => providerOf(x) !== 'codex'), { names: new Map([[cwd, project.name]]) });
+    const cu = usageReport(full.filter((x) => providerOf(x) === 'codex'));
+    return {
+      project, sessions: light, summaries: sums, notes,
+      memory: group ? { instructions: group.instructions, notes: group.notes, index: group.index } : null,
+      usage: { week: u.week.tokens, fiveHour: u.fiveHour.tokens, byModel: u.week.byModel, cacheReads: u.week.cacheReads, codexWeek: cu.week.tokens },
+      outputs: projectOutputs(full, cwd).slice(0, 300),
+      excluded,
+      continuation: continuation({ project, sessions: full.map(withProvider), summaries: sums, notes, excluded }),
+    };
+  });
+
+  // Privacy: which projects are kept out of search, summaries and briefs.
+  // ---- Phase 5: other tools ------------------------------------------------------------
+  // What Orbit reads besides Claude Code, and what it can (and cannot) do with each.
+  const sourcesState = () => {
+    const src = indexer.state.sources || {};
+    const matrix = Object.values(PROVIDERS).map((p) => ({ ...p, capabilities: capabilitiesOf({ origin: p.id === 'claude-desktop' ? 'desktop' : p.id === 'claude-code' ? 'cli' : p.id, machine: p.id === 'remote' ? 'x' : null, transcript: 'x', tokens: p.id === 'chatgpt' ? null : {}, resumable: p.id !== 'claude-desktop' }) }));
+    return { codex: { ...(src.codex || { found: false, enabled: true }), dir: undefined, zstd: zstdAvailable }, chatgpt: src.chatgpt || { conversations: 0 }, providers: matrix };
+  };
+  app.get('/api/v2/sources', async () => sourcesState());
+  app.post('/api/v2/sources', async (req, reply) => {
+    const { codex } = req.body || {};
+    if (typeof codex !== 'boolean') return reply.code(400).send({ error: 'Say whether to read Codex sessions' });
+    writeConfig({ sources: { ...(readConfig().sources || {}), codex } });
+    await indexer.refresh(); search.builtAt = 0;
+    return sourcesState();
+  });
+  // ChatGPT export: the file the person chose, sent as raw bytes. Parsed here, kept under ~/.orbit only.
+  app.post('/api/v2/import/chatgpt', { bodyLimit: 512 * 1024 * 1024 }, async (req, reply) => {
+    if (!Buffer.isBuffer(req.body) || !req.body.length) return reply.code(400).send({ error: 'Choose your ChatGPT export (the .zip, or conversations.json from inside it).' });
+    try {
+      const r = importChatGPT(req.body);
+      await indexer.refresh(); search.builtAt = 0;
+      return { ...r, sources: sourcesState() };
+    } catch (e) { return reply.code(400).send({ error: e.message }); }
+  });
+  app.post('/api/v2/import/chatgpt/remove', async (req, reply) => {
+    if (req.body?.confirm !== true) return reply.code(400).send({ error: 'Confirm first' });
+    const r = removeImports();
+    await indexer.refresh(); search.builtAt = 0;
+    return { ...r, sources: sourcesState() };
+  });
+
+  app.get('/api/v2/privacy', async () => ({ exclusions: exclusions.list() }));
+  app.post('/api/v2/privacy', async (req, reply) => {
+    const b = req.body || {};
+    const cwd = String(b.cwd || '');
+    if (b.excluded && !indexer.state.projects.some((p) => p.cwd === cwd)) return reply.code(400).send({ error: 'Pick one of your projects' });
+    try { exclusions.set(cwd, !!b.excluded); } catch (e) { return reply.code(400).send({ error: e.message }); }
+    search.builtAt = 0;
+    return { exclusions: exclusions.list() };
+  });
+  // Delete Orbit's own copies of sessions (never Claude Code's files). The UI confirms first; so does the API.
+  app.post('/api/v2/archive/forget', async (req, reply) => {
+    const b = req.body || {};
+    if (b.confirm !== true) return reply.code(400).send({ error: 'Confirm before deleting Orbit\'s copies' });
+    const pick = Array.isArray(b.keys) ? b.keys.map((k) => indexer.get(String(k))).filter(Boolean)
+      : b.project ? indexer.all().filter((s) => s.cwd === String(b.project)) : [];
+    const mine = pick.filter((s) => s.archive && !s.machine);
+    if (!mine.length) return reply.code(404).send({ error: 'Orbit has no copies of these sessions' });
+    const byDir = new Map();
+    for (const s of mine) { const d = s.configDir || claudeDirs()[0]; if (!byDir.has(d)) byDir.set(d, []); byDir.get(d).push(s.id); }
+    const out = { sessions: 0, files: 0, bytes: 0 };
+    for (const [d, ids] of byDir) { const r = archive.forget(ids, d); out.sessions += r.sessions; out.files += r.files; out.bytes += r.bytes; }
+    await indexer.refresh();
+    search.builtAt = 0;
+    return out;
+  });
+
+  // ---- Phase 4: continuity ---------------------------------------------------------------
+  const events4 = new EventCache();
+  const claudeDirOf = (s) => s.configDir || path.resolve(path.dirname(s.transcript), '..', '..');
+  // Outcomes with evidence labels, decisions with sources, checks run, and an outline of your requests.
+  app.get('/api/v2/session/evidence', async (req, reply) => {
+    const s = indexer.get(String(req.query.key || ''));
+    if (!s) return reply.code(404).send({ error: 'Session not found' });
+    if (exclusions.has(s.cwd)) return { outcomes: [], decisions: [], checks: [], writes: 0, outline: [], excluded: true };
+    const events = s.transcript ? await events4.get(s.transcript) : null;
+    return sessionEvidence(s, events, summaries.get(s), workbook);
+  });
+  app.post('/api/v2/outcomes', async (req, reply) => {
+    const { key, text, state } = req.body || {};
+    const s = indexer.get(String(key || ''));
+    if (!s || typeof text !== 'string') return reply.code(400).send({ error: 'Unknown outcome' });
+    const id = `${s.key}:${hash(text)}`;
+    if (state === 'accepted' || state === 'needs-review') workbook.put('outcomes', { id, key: s.key, text: text.slice(0, 300), state });
+    else if (state == null) { if (workbook.get('outcomes', id)) workbook.del('outcomes', id); }
+    else return reply.code(400).send({ error: 'Unknown state' });
+    return { ok: true };
+  });
+  app.get('/api/v2/project/decisions', async (req, reply) => {
+    const cwd = String(req.query.cwd || '');
+    if (!indexer.state.projects.some((p) => p.cwd === cwd)) return reply.code(404).send({ error: 'Project not found' });
+    if (exclusions.has(cwd)) return { decisions: [], unsourced: 0, excluded: true };
+    const full = indexer.all().filter((x) => x.cwd === cwd);
+    const sums = {};
+    for (const x of full) { const sm = summaries.get(x); if (sm) sums[x.key] = sm; }
+    return projectDecisions({ cwd, sessions: full, summaries: sums, workbook, cache: events4 });
+  });
+  app.post('/api/v2/decisions', async (req, reply) => {
+    const { id, cwd, text, action, correction, supersededBy } = req.body || {};
+    if (typeof id !== 'string' || !/^[0-9a-f]{12}:[0-9a-f]{12}$/.test(id) || typeof cwd !== 'string' || id.split(':')[0] !== hash(cwd)) return reply.code(400).send({ error: 'Unknown decision' });
+    if (action === 'reset') { if (workbook.get('decisions', id)) workbook.del('decisions', id); return { ok: true }; }
+    const base = { id, cwd, text: String(text || '').slice(0, 300) };
+    if (action === 'accept') workbook.put('decisions', { ...base, state: 'accepted' });
+    else if (action === 'supersede') workbook.put('decisions', { ...base, state: 'superseded', supersededBy: typeof supersededBy === 'string' ? supersededBy.slice(0, 40) : null });
+    else if (action === 'correct') {
+      if (typeof correction !== 'string' || !correction.trim()) return reply.code(400).send({ error: 'Write the corrected decision' });
+      workbook.put('decisions', { ...base, state: 'corrected', correction: correction.trim().slice(0, 500) });
+    } else return reply.code(400).send({ error: 'Unknown action' });
+    return { ok: true };
+  });
+  // Compare one saved version of a file with the next saved version (or the file as it is now).
+  app.get('/api/v2/session/compare', async (req, reply) => {
+    const s = indexer.get(String(req.query.key || ''));
+    if (!s || s.machine || !s.transcript || !capabilitiesOf(s).versions) return reply.code(404).send({ error: 'Session not found' });
+    const file = String(req.query.path || ''), version = Number(req.query.version);
+    const claudeDir = claudeDirOf(s);
+    const all = (await loadFileVersions(s.transcript, { sessionId: s.id, claudeDir })).filter((v) => v.path === file);
+    const i = all.findIndex((v) => v.version === version);
+    if (i < 0) return reply.code(404).send({ error: 'Claude Code has no such version' });
+    const from = readSide(backupPath(claudeDir, s.id, all[i].backup) || '');
+    const next = all[i + 1];
+    const abs = path.isAbsolute(file) ? file : path.join(s.cwd || '', file);
+    const to = next ? readSide(backupPath(claudeDir, s.id, next.backup) || '') : readSide(abs);
+    const toLabel = next ? `Version ${next.version}` : 'The file now';
+    const diff = from.text != null && to.text != null ? diffLines(from.text, to.text) : null;
+    const accepted = workbook.get('accepted-versions', `${s.key}:${hash(file)}`);
+    return { path: file, from: { label: `Version ${version}`, at: all[i].at, ...from }, to: { label: toLabel, at: next?.at ?? null, ...to }, diff, accepted: accepted ? { version: accepted.version, at: accepted.at } : null };
+  });
+  app.post('/api/v2/versions/accept', async (req, reply) => {
+    const { key, path: file, version } = req.body || {};
+    const s = indexer.get(String(key || ''));
+    if (!s || typeof file !== 'string' || !capabilitiesOf(s).versions) return reply.code(400).send({ error: 'Unknown file' });
+    const id = `${s.key}:${hash(file)}`;
+    if (version == null) { if (workbook.get('accepted-versions', id)) workbook.del('accepted-versions', id); return { ok: true }; }
+    if (!Number.isFinite(version) && version !== 'now') return reply.code(400).send({ error: 'Unknown version' });
+    workbook.put('accepted-versions', { id, key: s.key, path: file, version });
+    return { ok: true };
+  });
+  // Objectives: groups of sessions that are one piece of work. Suggested by Orbit, confirmed by you.
+  app.get('/api/v2/project/objectives', async (req, reply) => {
+    const cwd = String(req.query.cwd || '');
+    if (!indexer.state.projects.some((p) => p.cwd === cwd)) return reply.code(404).send({ error: 'Project not found' });
+    const known = workbook.list('objectives').filter((r) => r.cwd === cwd);
+    const sessions = indexer.all().filter((x) => x.cwd === cwd && !x.machine);
+    return { suggested: suggestObjectives(sessions, { known }), confirmed: known.filter((r) => r.state === 'confirmed').map(({ op, ...r }) => r) };
+  });
+  app.post('/api/v2/objectives', async (req, reply) => {
+    const { action, id, cwd, name, sessions } = req.body || {};
+    if (typeof id !== 'string' || !/^[0-9a-f]{12}$/.test(id) || !indexer.state.projects.some((p) => p.cwd === cwd)) return reply.code(400).send({ error: 'Unknown objective' });
+    if (action === 'delete') { if (workbook.get('objectives', id)) workbook.del('objectives', id); return { ok: true }; }
+    const keys = Array.isArray(sessions) ? sessions.map(String).filter((k) => indexer.get(k)?.cwd === cwd).slice(0, 50) : [];
+    if (action === 'dismiss') { workbook.put('objectives', { id, cwd, state: 'dismissed', sessions: keys }); return { ok: true }; }
+    if (action === 'confirm' || action === 'rename') {
+      const prev = workbook.get('objectives', id);
+      const title = String(name || prev?.name || '').trim().slice(0, 120);
+      if (!title) return reply.code(400).send({ error: 'Give the objective a name' });
+      if (!keys.length && !prev) return reply.code(400).send({ error: 'Pick its sessions' });
+      workbook.put('objectives', { id, cwd, state: 'confirmed', name: title, sessions: keys.length ? keys : prev.sessions });
+      return { ok: true };
+    }
+    return reply.code(400).send({ error: 'Unknown action' });
+  });
+
+  // Files two sessions edited within a day of each other (one may overwrite the other).
+  app.get('/api/v2/overlaps', async (req) => {
+    const cwd = req.query.cwd ? String(req.query.cwd) : null;
+    return { overlaps: overlaps(indexer.all().filter((x) => !x.machine && (!cwd || x.cwd === cwd))) };
+  });
+
+  // ---- 2.0 read-only additions ---------------------------------------------------------
+  // Earlier versions of files Claude edited in a session, from Claude Code's file history (index only).
+  app.get('/api/v2/session/versions', async (req, reply) => {
+    const s = getSession(req.query.key);
+    if (!s) return reply.code(404).send({ error: 'Session not found' });
+    if (s.machine || !s.transcript || !capabilitiesOf(s).versions) return { versions: [] };
+    const claudeDir = s.configDir || path.resolve(path.dirname(s.transcript), '..', '..');
+    return { versions: await loadFileVersions(s.transcript, { sessionId: s.id, claudeDir }) };
   });
 
   // ---- export a session as a handoff note -----------------------------------------
@@ -179,7 +439,7 @@ export async function startServer({ port = 4777, openBrowser = true } = {}) {
   // ---- memory ----------------------------------------------------------------------
   const memory = () => {
     const enc = new Map();
-    for (const s of indexer.byKey.values()) if (s.transcript && s.cwd && s.cwdConfidence === 'high') enc.set(path.basename(path.dirname(s.transcript)), s.cwd);
+    for (const s of indexer.byKey.values()) if (s.transcript && s.cwd && s.cwdConfidence === 'high' && providerOf(s) === 'claude-code') enc.set(path.basename(path.dirname(s.transcript)), s.cwd);
     return readMemory(claudeDirs(), indexer.state.projects.map((p) => p.cwd).filter(Boolean), enc);
   };
   app.get('/api/memory', async () => {
@@ -278,6 +538,8 @@ export async function startServer({ port = 4777, openBrowser = true } = {}) {
     try {
       if (mode === 'resume') {
         const s = getSession(key);
+        // Two Claude processes writing one session corrupts it: never resume one that is still running.
+        if (s && s.live) return reply.code(409).send({ error: 'This session is still running in another terminal. Answer it there, or wait until it ends.' });
         if (s && s.machine) {
           if (!s.resumable) return reply.code(400).send({ error: 'This session cannot be resumed.' });
           return terms.create({ mode: 'ssh', args: remotes.resumeArgs(s), title: `${s.machine} · ${shortTitle(s)}` });
@@ -317,7 +579,8 @@ export async function startServer({ port = 4777, openBrowser = true } = {}) {
         return terms.create({ mode: 'claude', cwd: j.cwd, args: ['attach', j.id], title: `bg · ${(j.name || j.id).slice(0, 24)}` });
       }
       if (mode === 'new' || mode === 'shell') {
-        if (cwd && !knownFolder(indexer, cwd)) return reply.code(400).send({ error: 'Unknown folder' });
+        // A folder Claude Code has used, or (first run, nothing used yet) any existing folder inside your home folder.
+        if (cwd && !knownFolder(indexer, cwd) && !folderInHome(cwd)) return reply.code(400).send({ error: 'Pick a folder inside your home folder' });
         return terms.create({ mode, cwd, prompt: typeof prompt === 'string' ? prompt.slice(0, 8000) : undefined,
           title: `${mode === 'shell' ? 'shell' : 'claude'} · ${cwd ? path.basename(cwd) : '~'}` });
       }
@@ -328,6 +591,29 @@ export async function startServer({ port = 4777, openBrowser = true } = {}) {
   });
 
   app.delete('/api/terminals/:id', async (req) => { terms.close(req.params.id); return { ok: true }; });
+
+  // Reply box: the user's own words, sent to an agent running in one of Orbit's terminals.
+  app.post('/api/terminals/:id/reply', async (req, reply) => {
+    const t = terms.get(req.params.id);
+    if (!t) return reply.code(404).send({ error: 'That agent is not running in Orbit.' });
+    const { text, key } = req.body || {};
+    try {
+      if (typeof key === 'string') {
+        if (!/^([1-9]|escape)$/.test(key)) return reply.code(400).send({ error: 'Unknown key' });
+        t.key(key);
+      } else {
+        if (typeof text !== 'string' || !text.trim() || text.length > 20000) return reply.code(400).send({ error: 'Write a reply first (up to 20,000 characters).' });
+        t.reply(text.replace(/\x1b/g, ''));
+      }
+    } catch (e) { return reply.code(409).send({ error: e.message }); }
+    return { ok: true };
+  });
+  // The visible end of the terminal as plain text (used to spot "Do you want to proceed?" choices).
+  app.get('/api/terminals/:id/screen', async (req, reply) => {
+    const t = terms.get(req.params.id);
+    if (!t) return reply.code(404).send({ error: 'That agent is not running in Orbit.' });
+    return { text: t.screen(), exited: t.exited };
+  });
 
   app.get('/ws/term/:id', { websocket: true }, (socket, req) => {
     const t = terms.get(req.params.id);
@@ -390,10 +676,12 @@ export async function startServer({ port = 4777, openBrowser = true } = {}) {
 }
 
 /** Local + remote sessions and folders in one list, newest first, live first. */
+function pickThresholds(t) { return { fiveHour: t?.fiveHour ?? null, week: t?.week ?? null }; }
+
 function mergeRemote(state, remotes) {
   const rs = remotes.sessions();
   if (!rs.length) return {};
-  const sessions = [...state.sessions, ...rs].sort((a, b) => (b.live ? 1 : 0) - (a.live ? 1 : 0) || b.lastActiveAt - a.lastActiveAt);
+  const sessions = [...state.sessions, ...rs.map(withProvider)].sort((a, b) => (b.live ? 1 : 0) - (a.live ? 1 : 0) || b.lastActiveAt - a.lastActiveAt);
   return { sessions, projects: [...state.projects, ...remotes.projects()] };
 }
 
@@ -412,6 +700,15 @@ function rememberCloud(item) {
 
 function knownFolder(indexer, p) {
   return indexer.state.projects.some((x) => x.cwd === p) || indexer.state.sessions.some((s) => s.desktop?.outputsDir === p);
+}
+
+function folderInHome(p) {
+  if (typeof p !== 'string' || !path.isAbsolute(p)) return false;
+  try {
+    const real = fs.realpathSync(p);
+    const home = fs.realpathSync(os.homedir());
+    return fs.statSync(real).isDirectory() && (real === home || real.startsWith(home + path.sep));
+  } catch { return false; }
 }
 
 function shortTitle(s) {
@@ -440,7 +737,7 @@ function writeRetention(days) {
   const backup = `${file}.orbit-backup-${Date.now()}`;
   if (fs.existsSync(file)) fs.copyFileSync(file, backup);
   data.cleanupPeriodDays = days;
-  const tmp = `${file}.orbit-tmp`;
+  const tmp = `${file}.orbit-${process.pid}-${Math.random().toString(36).slice(2, 8)}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n');
   JSON.parse(fs.readFileSync(tmp, 'utf8'));
   fs.renameSync(tmp, file);

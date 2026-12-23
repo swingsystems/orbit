@@ -55,6 +55,7 @@ export class SearchIndex {
     this.builtAt = 0;
     this.building = null;
     this.chars = 0;
+    this.isExcluded = () => () => false; // privacy: returns a cwd matcher for excluded projects
   }
 
   ready() { return this.builtAt > 0; }
@@ -129,8 +130,10 @@ export class SearchIndex {
     const now = Date.now();
     const groups = new Map();
     let matches = 0;
+    const excluded = this.isExcluded();
     for (const d of this.docs) {
       if (kindSet && !kindSet.has(d.kind)) continue;
+      if (excluded(d.cwd)) continue;
       if (cwd && d.cwd !== cwd) continue;
       if (since && d.ts < since) continue;
       let ok = true;

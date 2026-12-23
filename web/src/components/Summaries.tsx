@@ -1,5 +1,6 @@
+import { PanelShell } from './PanelShell';
 import { useEffect, useRef, useState } from 'react';
-import { api, type SessionDetail, type Summary, type SumModel } from '../api';
+import { api, type Evidence, type Outcome, type SessionDetail, type Summary, type SumModel } from '../api';
 import { useOrbit } from '../ctx';
 import { ago, compact, usd } from '../util';
 
@@ -13,7 +14,7 @@ export function Sparkle({ size = 14 }: { size?: number }) {
 }
 
 /** Summary block at the top of a session: the summary itself, or a button to make one. */
-export function SummaryCard({ d }: { d: SessionDetail }) {
+export function SummaryCard({ d, ev, onJump, onMark }: { d: SessionDetail; ev?: Evidence | null; onJump?: (seq: number) => void; onMark?: (o: Outcome, state: 'accepted' | 'needs-review' | null) => void }) {
   const o = useOrbit();
   const [sum, setSum] = useState<Summary | null>(d.summary);
   const [open, setOpen] = useState(() => lsGet('orbit.sumOpen') !== '0');
@@ -46,7 +47,9 @@ export function SummaryCard({ d }: { d: SessionDetail }) {
         <Sparkle />
         <span className="dim">{err ? <span className="error">Summary failed: {err}</span> : 'No summary yet.'}</span>
         <button className="small" onClick={make} disabled={o.summaries ? !o.summaries.available : false}
-          title={o.summaries && !o.summaries.available ? 'The claude command was not found on this computer' : 'Claude reads this session and writes a short summary'}>
+          title={o.summaries && !o.summaries.available ? 'The claude command was not found on this computer'
+            : d.capabilities?.summarize === 'on-request' ? `Sends this ${d.origin === 'chatgpt' ? 'ChatGPT' : 'Codex'} conversation to Claude to write a short summary. Orbit never does this on its own.`
+            : 'Claude reads this session and writes a short summary'}>
           {err ? 'Try again' : 'Summarize this session'}
         </button>
       </div>
@@ -64,8 +67,13 @@ export function SummaryCard({ d }: { d: SessionDetail }) {
         <div className="sum-body">
           <p className="sum-text">{sum.summary}</p>
           <div className="sum-cols">
-            <List title="Done" items={sum.done} />
-            <List title="Decided" items={sum.decisions} />
+            {ev?.outcomes.length ? <Outcomes items={ev.outcomes} onJump={onJump} onMark={onMark} /> : <List title="Done" items={sum.done} />}
+            {ev?.decisions.length ? (
+              <div className="sum-list">
+                <h4>Decided</h4>
+                <ul>{ev.decisions.map((x, i) => <li key={i}>{x.text}{x.source && onJump ? <> <button className="linkish src" onClick={() => onJump(x.source!.seq)} title={x.source.excerpt}>source</button></> : null}</li>)}</ul>
+              </div>
+            ) : <List title="Decided" items={sum.decisions} />}
             <List title="Left open" items={sum.open} tone="open" />
           </div>
           <footer>
@@ -78,6 +86,35 @@ export function SummaryCard({ d }: { d: SessionDetail }) {
         </div>
       )}
     </section>
+  );
+}
+
+const LABEL: Record<Outcome['label'], string> = { verified: 'Verified', reported: 'Reported', 'needs-review': 'Needs review', accepted: 'Accepted' };
+
+/** "Done" items with what backs them: Verified (a recorded check), Reported (only the summary says so), Needs review, or Accepted by you. */
+function Outcomes({ items, onJump, onMark }: { items: Outcome[]; onJump?: (seq: number) => void; onMark?: (o: Outcome, state: 'accepted' | 'needs-review' | null) => void }) {
+  return (
+    <div className="sum-list">
+      <h4>Done</h4>
+      <ul className="outcomes">
+        {items.map((x) => (
+          <li key={x.id}>
+            <span className={`olabel ${x.label}`} title={x.label === 'accepted' ? `You accepted this. Orbit's own label: ${LABEL[x.auto]}. ${x.why}` : x.why}>{LABEL[x.label]}</span>
+            <span className="otext">{x.text}</span>
+            <span className="oacts">
+              {x.evidence && onJump && <button className="linkish" onClick={() => onJump(x.evidence!.seq)} title={x.evidence.cmd}>{x.evidence.ok ? 'see check' : 'see failure'}</button>}
+              {!x.evidence && x.source && onJump && <button className="linkish" onClick={() => onJump(x.source!.seq)} title={x.source.excerpt}>source</button>}
+              {onMark && (x.markedAt
+                ? <button className="linkish" onClick={() => onMark(x, null)}>Undo</button>
+                : <>
+                    <button className="linkish" onClick={() => onMark(x, 'accepted')} title="You checked it and it is right">Accept</button>
+                    {x.label !== 'needs-review' && <button className="linkish" onClick={() => onMark(x, 'needs-review')} title="Flag it to look at again">Flag</button>}
+                  </>)}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -95,14 +132,14 @@ function List({ title, items, tone }: { title: string; items: string[]; tone?: '
  * One dialog for everything about summaries: the consent to turn them on, the model,
  * and summarizing every session that doesn't have one yet.
  */
-export function SummariesPanel({ onClose, then }: { onClose: () => void; then?: () => void }) {
+export function SummariesPanel({ onClose, then, inline }: { onClose: () => void; then?: () => void; inline?: boolean }) {
   const o = useOrbit();
   const st = o.summaries;
   const [model, setModel] = useState<SumModel>(st?.model ?? 'haiku');
   const [busy, setBusy] = useState(false);
   useEffect(() => { o.refreshSummaries(true); }, []);
   useEffect(() => {
-    const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    const k = (e: KeyboardEvent) => !inline && e.key === 'Escape' && onClose();
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
   }, [onClose]);
@@ -123,12 +160,11 @@ export function SummariesPanel({ onClose, then }: { onClose: () => void; then?: 
   const inFlight = st.pending.length > 0;
 
   return (
-    <div className="modal-veil" onMouseDown={onClose}>
-      <div className="modal" role="dialog" aria-label="Session summaries" onMouseDown={(e) => e.stopPropagation()}>
+    <PanelShell inline={inline} onClose={onClose} label="Session summaries">
         <header className="modal-head">
           <Sparkle size={18} />
           <h2>Session summaries</h2>
-          <button className="iconbtn" onClick={onClose} aria-label="Close">✕</button>
+          {!inline && <button className="iconbtn" onClick={onClose} aria-label="Close">✕</button>}
         </header>
 
         {!st.available && <p className="error">The <code>claude</code> command was not found on this computer, so Orbit can't write summaries.</p>}
@@ -175,8 +211,7 @@ export function SummariesPanel({ onClose, then }: { onClose: () => void; then?: 
             <p className="small faint">Live sessions are skipped until they end. Summaries of sessions that continued are marked “Outdated” and included above.</p>
           </>
         )}
-      </div>
-    </div>
+    </PanelShell>
   );
 }
 

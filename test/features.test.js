@@ -109,3 +109,20 @@ describe('remote machines', () => {
     expect(sq("/home/me/it's $HOME")).toBe(`'/home/me/it'\\''s $HOME'`);
   });
 });
+
+describe('reply box', () => {
+  it('turns terminal output into plain text', async () => {
+    const { stripAnsi } = await import('../server/pty.js');
+    expect(stripAnsi('\x1b[1mDo you want to proceed?\x1b[22m\r\n\x1b[36m❯ 1. Yes\x1b[39m\r\n  2. No\r\n')).toBe('Do you want to proceed?\n❯ 1. Yes\n  2. No\n');
+  });
+  it('reads a permission question and its choices from the end of the screen', async () => {
+    const { readChoices } = await import('../web/src/choices.ts');
+    const screen = 'old output\n\nBash command\n  rm -rf build\n\nDo you want to proceed?\n❯ 1. Yes\n  2. Yes, and don\'t ask again for rm commands\n  3. No, and tell Claude what to do differently (esc)\n';
+    const r = readChoices(screen);
+    expect(r.question).toBe('Do you want to proceed?');
+    expect(r.choices.map((c) => c.key)).toEqual(['1', '2', '3']);
+    expect(r.choices[2].label).toBe('No, and tell Claude what to do differently');
+    expect(readChoices('Do you want to proceed?\n❯ 1. Yes\n  2. No\n' + 'x'.repeat(1200))).toBe(null);
+    expect(readChoices('All done. Tests pass.\n> ')).toBe(null);
+  });
+});
