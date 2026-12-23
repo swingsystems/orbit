@@ -121,7 +121,7 @@
     "output": 3840
    },
    "transcript": true,
-   "transcriptBytes": 5890,
+   "transcriptBytes": "<bytes>",
    "userTurns": 6,
    "version": "2.1.300"
   },
@@ -194,7 +194,7 @@
     "output": 14080
    },
    "transcript": true,
-   "transcriptBytes": 20939,
+   "transcriptBytes": "<bytes>",
    "userTurns": 22,
    "version": "2.1.300"
   },
@@ -233,7 +233,7 @@
     "output": 18560
    },
    "transcript": true,
-   "transcriptBytes": 27423,
+   "transcriptBytes": "<bytes>",
    "userTurns": 29,
    "version": "2.1.300"
   },
@@ -282,7 +282,7 @@
     "output": 7680
    },
    "transcript": true,
-   "transcriptBytes": 11404,
+   "transcriptBytes": "<bytes>",
    "userTurns": 12,
    "version": "2.1.300"
   },
@@ -321,7 +321,7 @@
     "output": 9600
    },
    "transcript": true,
-   "transcriptBytes": 14334,
+   "transcriptBytes": "<bytes>",
    "userTurns": 15,
    "version": "2.1.300"
   },
@@ -360,7 +360,7 @@
     "output": 7040
    },
    "transcript": true,
-   "transcriptBytes": 10749,
+   "transcriptBytes": "<bytes>",
    "userTurns": 11,
    "version": "2.1.300"
   },
@@ -399,7 +399,7 @@
     "output": 5760
    },
    "transcript": true,
-   "transcriptBytes": 8752,
+   "transcriptBytes": "<bytes>",
    "userTurns": 9,
    "version": "2.1.300"
   },
@@ -438,7 +438,7 @@
     "output": 11520
    },
    "transcript": true,
-   "transcriptBytes": 23845,
+   "transcriptBytes": "<bytes>",
    "userTurns": 18,
    "version": "2.1.300"
   },
@@ -477,7 +477,7 @@
     "output": 8960
    },
    "transcript": true,
-   "transcriptBytes": 13345,
+   "transcriptBytes": "<bytes>",
    "userTurns": 14,
    "version": "2.1.300"
   },
@@ -526,7 +526,7 @@
     "output": 26240
    },
    "transcript": true,
-   "transcriptBytes": 38597,
+   "transcriptBytes": "<bytes>",
    "userTurns": 41,
    "version": "2.1.300"
   },
@@ -565,7 +565,7 @@
     "output": 21120
    },
    "transcript": true,
-   "transcriptBytes": 31123,
+   "transcriptBytes": "<bytes>",
    "userTurns": 33,
    "version": "2.1.300"
   },
@@ -638,7 +638,7 @@
     "output": 13440
    },
    "transcript": true,
-   "transcriptBytes": 19690,
+   "transcriptBytes": "<bytes>",
    "userTurns": 21,
    "version": "2.1.300"
   },
@@ -677,7 +677,7 @@
     "output": 4480
    },
    "transcript": true,
-   "transcriptBytes": 6731,
+   "transcriptBytes": "<bytes>",
    "userTurns": 7,
    "version": "2.1.300"
   },
@@ -716,7 +716,7 @@
     "output": 16000
    },
    "transcript": true,
-   "transcriptBytes": 24590,
+   "transcriptBytes": "<bytes>",
    "userTurns": 25,
    "version": "2.1.300"
   },

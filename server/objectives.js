@@ -19,7 +19,9 @@ const words = (t) => [...new Set((String(t || '').toLowerCase().match(/[a-z][a-z
 export function suggestObjectives(sessions, { now = Date.now(), known = [] } = {}) {
   const pool = sessions.filter((s) => now - s.lastActiveAt < 60 * DAY);
   const info = pool.map((s) => ({
+    // Compare normalised paths, but report each file as it was recorded.
     s, files: new Set((s.filesTouched || []).map((f) => path.normalize(f))),
+    shown: new Map((s.filesTouched || []).map((f) => [path.normalize(f), f])),
     words: new Set(words(`${s.displayTitle || ''} ${s.firstPrompt || ''}`)),
   }));
   const df = new Map();
@@ -31,7 +33,7 @@ export function suggestObjectives(sessions, { now = Date.now(), known = [] } = {
   const reasons = [];
   for (let i = 0; i < info.length; i++) for (let j = i + 1; j < info.length; j++) {
     const a = info[i], b = info[j];
-    const files = [...a.files].filter((f) => b.files.has(f));
+    const files = [...a.files].filter((f) => b.files.has(f)).map((f) => a.shown.get(f) || f);
     // Only words that set these sessions apart: used by at most a fifth of the project's sessions.
     const shared = [...a.words].filter((w) => b.words.has(w) && df.get(w) <= Math.max(2, info.length * 0.2));
     const rare = shared.filter((w) => df.get(w) === 2 && w.length >= 5);

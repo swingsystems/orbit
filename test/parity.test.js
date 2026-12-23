@@ -14,6 +14,8 @@ const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
 
 function normalize(v, home, key = '') {
   if (VOLATILE.test(key)) return v == null ? v : '<time>';
+  // Transcript sizes include the demo's temp-folder path, whose length differs per machine: check presence, not bytes.
+  if (key === 'transcriptBytes') return typeof v === 'number' && v > 0 ? '<bytes>' : v;
   if (typeof v === 'string') return v.split(home).join('<home>').replace(UUID, '<id>').replace(/orbit-demo-[A-Za-z0-9]+/g, 'orbit-demo-<tmp>');
   if (Array.isArray(v)) return v.map((x) => normalize(x, home, key));
   if (v && typeof v === 'object') return Object.fromEntries(Object.keys(v).sort().map((k) => [k, normalize(v[k], home, k)]));
